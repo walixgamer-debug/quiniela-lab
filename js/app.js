@@ -6,8 +6,10 @@
 
   const A = window.Analisis;
   const F2 = window.Fase2;
-  const CLAVE = 'quinielalab.v2';
   const PRECIO = A.CONFIG.PRECIO_COLUMNA;
+
+  let usuarioActual = null;       // { id, nombre, rol: 'admin' | 'usuario' }
+  function esAdmin() { return Boolean(usuarioActual && usuarioActual.rol === 'admin'); }
 
   let estado = { jornadas: [], quinielas: [], actualizado: '' };
   let modelo = A.construirModelo([]);
@@ -20,9 +22,7 @@
   let resultadoOptimizador = null;
   let fase2 = { jornadaId: '', fechaCierre: '', jornadaNumero: null, prompts: [], respuestas: {} };
   let filtroFase2 = 'todas';
-  const FASE2_CLAVE = 'quinielaLab.fase2';
-  let pronosticos = [];           // pronósticos guardados (con Fase 2) en este navegador
-  const PRONOSTICOS_CLAVE = 'quinielaLab.pronosticos';
+  let pronosticos = [];           // pronósticos guardados (solo administrador)
   const ESTADO_FASE2 = {
     baja: { texto: 'baja', clase: 'etiqueta-fallo' },
     duda: { texto: 'duda', clase: 'etiqueta-sorpresa' },
@@ -99,9 +99,8 @@
   }
 
   /* ------------------------------ almacenamiento --------------------- */
-  // El estado vive en dos sitios: localStorage (siempre) y datos/estado.json
-  // (cuando la app se abre con `npm start`). Así las quinielas sobreviven a
-  // reiniciar el navegador o el servidor.
+  // Los datos viven en la base SQLite del servidor local (datos/quiniela.db).
+  // La sesión va en una cookie HttpOnly: el JavaScript de la página no la ve.
   let cambiosLocales = 0;
   let guardandoServidor = false;
   let pendienteServidor = false;
@@ -112,35 +111,6 @@
     if (aviso) aviso.textContent = texto;
   }
 
-  function cargarEstado() {
-    try {
-      const bruto = localStorage.getItem(CLAVE);
-      if (!bruto) return;
-      const datos = JSON.parse(bruto);
-      if (datos && Array.isArray(datos.jornadas)) {
-        estado = {
-          jornadas: datos.jornadas,
-          quinielas: Array.isArray(datos.quinielas) ? datos.quinielas : [],
-          actualizado: typeof datos.actualizado === 'string' ? datos.actualizado : ''
-        };
-      }
-    } catch (error) {
-      console.warn('No se pudo leer el almacenamiento local:', error);
-    }
-  }
-
-  function guardarEstadoLocal(sellar) {
-    if (sellar !== false) estado.actualizado = new Date().toISOString();
-    try {
-      localStorage.setItem(CLAVE, JSON.stringify(estado));
-      return true;
-    } catch (error) {
-      console.warn('No se pudo guardar en el almacenamiento local:', error);
-      alert('No se pudo guardar una copia en este navegador. La app intentará guardarla en el servidor local; si tampoco está disponible, exporta una copia desde «Jornadas».');
-      return false;
-    }
-  }
-
   function pedirJson(url) {
     return fetch(url, { cache: 'no-store' }).then(respuesta => {
       if (!respuesta.ok) throw new Error('HTTP ' + respuesta.status);
@@ -148,42 +118,42 @@
     });
   }
 
-  function enviarJson(url, cuerpo) {
+  function enviarJson(url, cuerpo, metodo) {
     return fetch(url, {
-      method: 'PUT',
+      method: metodo || 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cuerpo),
       cache: 'no-store'
-    }).then(respuesta => {
-      if (!respuesta.ok) throw new Error('HTTP ' + respuesta.status);
-      return respuesta.json();
+    }).then(async respuesta => {
+      const datos = await respuesta.json().catch(() => ({}));
+      if (!respuesta.ok) throw new Error(datos.error || ('HTTP ' + respuesta.status));
+      return datos;
     });
   }
 
-  /** Sube jornadas y quinielas a la base local del servidor. Si falla, localStorage sigue mandando. */
+  /** Guarda en la base local: el administrador sube jornadas y quinielas; un usuario, solo sus quinielas. */
   function guardarEstadoServidor() {
-    if (location.protocol === 'file:') return;
+    if (location.protocol === 'file:' || !usuarioActual) return;
     if (guardandoServidor) {
       pendienteServidor = true;
       return;
     }
     guardandoServidor = true;
     const sello = estado.actualizado;
-    Promise.all([
-      enviarJson('/api/jornadas', { jornadas: estado.jornadas, actualizado: sello }),
-      enviarJson('/api/quinielas', { quinielas: estado.quinielas, actualizado: sello })
-    ]).then(() => {
+    const tareas = [enviarJson('/api/quinielas', { quinielas: estado.quinielas, actualizado: sello })];
+    if (esAdmin()) {
+      tareas.push(enviarJson('/api/jornadas', { jornadas: estado.jornadas, actualizado: sello }));
+    }
+    Promise.all(tareas).then(() => {
       avisoFalloGuardado = false;
       const vacio = !estado.jornadas.length && !estado.quinielas.length;
       ponerEstadoGuardado(vacio ? 'Sin datos guardados' : 'Guardado en la base local');
     }).catch(error => {
       if (!avisoFalloGuardado) {
-        console.warn('No se pudo guardar en el servidor; queda la copia del navegador:', error);
+        console.warn('No se pudo guardar en la base local:', error);
         avisoFalloGuardado = true;
       }
-      ponerEstadoGuardado(estado.jornadas.length || estado.quinielas.length
-        ? 'Guardado en este navegador'
-        : 'Sin datos guardados');
+      ponerEstadoGuardado('No se pudo guardar: ' + error.message);
     }).finally(() => {
       guardandoServidor = false;
       if (pendienteServidor) {
@@ -195,77 +165,30 @@
 
   function guardarEstado() {
     cambiosLocales += 1;
-    const localOk = guardarEstadoLocal(true);
-    ponerEstadoGuardado(localOk
-      ? 'Guardado en este navegador'
-      : (location.protocol === 'file:' ? 'No se pudo guardar' : 'Guardando en el servidor…'));
+    estado.actualizado = new Date().toISOString();
+    ponerEstadoGuardado('Guardando en la base local…');
     guardarEstadoServidor();
-    return localOk;
+    return true;
   }
 
-  /**
-   * Al arrancar, recupera lo guardado en el servidor. Gana el estado más
-   * reciente; si el servidor aún no tiene nada, sube el de este navegador.
-   */
+  /** Lee de la base local las jornadas comunes y las quinielas de la sesión. */
   async function cargarEstadoServidor() {
-    if (location.protocol === 'file:') {
-      ponerEstadoGuardado(estado.jornadas.length || estado.quinielas.length
-        ? 'Guardado en este navegador'
-        : 'Sin datos guardados');
-      return;
+    const [datosJornadas, datosQuinielas] = await Promise.all([
+      pedirJson('/api/jornadas'),
+      pedirJson('/api/quinielas')
+    ]);
+    if (!datosJornadas || !Array.isArray(datosJornadas.jornadas) ||
+        !datosQuinielas || !Array.isArray(datosQuinielas.quinielas)) {
+      throw new Error('El servidor no devolvió jornadas y quinielas.');
     }
-    const cambiosAlEmpezar = cambiosLocales;
-    try {
-      const [datosJornadas, datosQuinielas] = await Promise.all([
-        pedirJson('/api/jornadas'),
-        pedirJson('/api/quinielas')
-      ]);
-      if (!datosJornadas || !Array.isArray(datosJornadas.jornadas) ||
-          !datosQuinielas || !Array.isArray(datosQuinielas.quinielas)) {
-        throw new Error('El servidor no devolvió jornadas y quinielas.');
-      }
-
-      // Si has tocado algo mientras llegaba la respuesta, manda lo local.
-      if (cambiosLocales !== cambiosAlEmpezar) {
-        guardarEstadoServidor();
-        return;
-      }
-
-      const hayServidor = datosJornadas.jornadas.length > 0 || datosQuinielas.quinielas.length > 0;
-      const tLocal = Date.parse(estado.actualizado || '') || 0;
-      const tServidor = [datosJornadas.actualizado, datosQuinielas.actualizado]
-        .reduce((mayor, fecha) => Math.max(mayor, Date.parse(fecha || '') || 0), 0);
-
-      if (!hayServidor && tServidor === 0) {
-        if (estado.jornadas.length || estado.quinielas.length) guardarEstadoServidor();
-        else ponerEstadoGuardado('Sin datos guardados');
-        return;
-      }
-
-      if (tServidor >= tLocal) {
-        estado = {
-          jornadas: datosJornadas.jornadas,
-          quinielas: datosQuinielas.quinielas,
-          actualizado: new Date(tServidor).toISOString()
-        };
-        guardarEstadoLocal(false);
-        if (editor && !estado.jornadas.some(j => j.id === editor.jornadaId)) editor = null;
-        resultadoOptimizador = null;
-        consejo = null;
-        refrescar();
-        actualizarDatalist();
-        ponerEstadoGuardado(estado.jornadas.length || estado.quinielas.length
-          ? 'Guardado en la base local'
-          : 'Sin datos guardados');
-      } else {
-        guardarEstadoServidor();
-      }
-    } catch (error) {
-      console.warn('No se pudo leer el estado del servidor; uso la copia del navegador:', error);
-      ponerEstadoGuardado(estado.jornadas.length || estado.quinielas.length
-        ? 'Guardado en este navegador'
-        : 'Sin datos guardados');
-    }
+    estado = {
+      jornadas: datosJornadas.jornadas,
+      quinielas: datosQuinielas.quinielas,
+      actualizado: new Date().toISOString()
+    };
+    editor = null;
+    resultadoOptimizador = null;
+    consejo = null;
   }
 
   function recalcular() {
@@ -775,47 +698,17 @@
     return { jornadaId: '', fechaCierre: '', jornadaNumero: null, prompts: [], respuestas: {} };
   }
 
-  let cambiosFase2 = 0;
   let temporizadorFase2Servidor = null;
 
-  /** Recupera los prompts y las respuestas guardadas en este navegador. */
-  function cargarFase2() {
-    try {
-      const bruto = localStorage.getItem(FASE2_CLAVE);
-      if (!bruto) return;
-      const datos = JSON.parse(bruto);
-      const prompts = Array.isArray(datos && datos.prompts)
-        ? datos.prompts.filter(b => b && typeof b.prompt === 'string' && Array.isArray(b.partidos))
-        : [];
-      if (!prompts.length) return;
-      fase2 = {
-        jornadaId: datos.jornadaId || '',
-        fechaCierre: datos.fechaCierre || '',
-        jornadaNumero: datos.jornadaNumero === undefined ? null : datos.jornadaNumero,
-        prompts,
-        respuestas: datos.respuestas && typeof datos.respuestas === 'object' ? datos.respuestas : {}
-      };
-      const cierre = $('#input-cierre-fase2');
-      if (cierre) cierre.value = fase2.fechaCierre;
-    } catch (error) {
-      console.warn('No se pudo recuperar la Fase 2 guardada:', error);
-    }
-  }
-
+  /** El administrador guarda la Fase 2 en la base; los usuarios normales solo la leen. */
   function guardarFase2() {
-    cambiosFase2 += 1;
-    try {
-      if (!fase2.prompts.length) localStorage.removeItem(FASE2_CLAVE);
-      else localStorage.setItem(FASE2_CLAVE, JSON.stringify(fase2));
-    } catch (error) {
-      console.warn('No se pudo guardar la Fase 2 en este navegador:', error);
-    }
+    if (!esAdmin()) return;
     subirFase2Servidor();
   }
 
   /** Sube la Fase 2 a la base local del servidor (con un retraso para no enviar cada tecla). */
   function subirFase2Servidor() {
-    if (location.protocol === 'file:') return;
+    if (location.protocol === 'file:' || !esAdmin()) return;
     if (temporizadorFase2Servidor) clearTimeout(temporizadorFase2Servidor);
     temporizadorFase2Servidor = setTimeout(() => {
       temporizadorFase2Servidor = null;
@@ -823,46 +716,25 @@
         fase2: fase2.prompts.length ? fase2 : null,
         actualizado: new Date().toISOString()
       }).catch(error => {
-        console.warn('No se pudo guardar la Fase 2 en el servidor; queda la copia del navegador:', error);
+        console.warn('No se pudo guardar la Fase 2 en la base local:', error);
       });
     }, 400);
   }
 
-  /**
-   * Al arrancar: si la base ya tiene Fase 2, manda la suya; si nunca se ha
-   * guardado allí, sube la que había en este navegador (migración).
-   */
-  async function cargarFase2Servidor() {
-    if (location.protocol === 'file:') return;
-    const cambiosAlEmpezar = cambiosFase2;
-    try {
-      const datos = await pedirJson('/api/fase2');
-      if (cambiosFase2 !== cambiosAlEmpezar) return;
-      const guardadaEnServidor = Boolean(datos && (datos.fase2 || datos.actualizado));
-      if (guardadaEnServidor) {
-        const remota = datos.fase2;
-        const activa = remota && Array.isArray(remota.prompts) && remota.prompts.length > 0;
-        fase2 = activa ? {
-          jornadaId: remota.jornadaId || '',
-          fechaCierre: remota.fechaCierre || '',
-          jornadaNumero: remota.jornadaNumero === undefined ? null : remota.jornadaNumero,
-          prompts: remota.prompts,
-          respuestas: remota.respuestas && typeof remota.respuestas === 'object' ? remota.respuestas : {}
-        } : fase2Vacia();
-        cambiosFase2 += 1;
-        try {
-          if (activa) localStorage.setItem(FASE2_CLAVE, JSON.stringify(fase2));
-          else localStorage.removeItem(FASE2_CLAVE);
-        } catch (error) { /* la copia del servidor ya está */ }
-        const cierre = $('#input-cierre-fase2');
-        if (cierre) cierre.value = fase2.fechaCierre;
-        renderMetodos();
-      } else if (fase2.prompts.length) {
-        subirFase2Servidor();
-      }
-    } catch (error) {
-      console.warn('No se pudo leer la Fase 2 del servidor; uso la copia del navegador:', error);
-    }
+  /** Carga la Fase 2 de la base: la del administrador (los usuarios usan la misma en el optimizador). */
+  async function cargarFase2DeServidor() {
+    const datos = await pedirJson('/api/fase2');
+    const remota = datos && datos.fase2;
+    const activa = remota && Array.isArray(remota.prompts) && remota.prompts.length > 0;
+    fase2 = activa ? {
+      jornadaId: remota.jornadaId || '',
+      fechaCierre: remota.fechaCierre || '',
+      jornadaNumero: remota.jornadaNumero === undefined ? null : remota.jornadaNumero,
+      prompts: remota.prompts,
+      respuestas: remota.respuestas && typeof remota.respuestas === 'object' ? remota.respuestas : {}
+    } : fase2Vacia();
+    const cierre = $('#input-cierre-fase2');
+    if (cierre) cierre.value = fase2.fechaCierre;
   }
 
   function fechaHoyLocal() {
@@ -1472,7 +1344,7 @@
   /* ------------------------------ métodos ---------------------------- */
   function renderMetodos() {
     const pendientes = modelo.jornadas.filter(j => !j.jugada);
-    if (fase2.jornadaId && !pendientes.some(j => j.id === fase2.jornadaId)) {
+    if (esAdmin() && fase2.jornadaId && !pendientes.some(j => j.id === fase2.jornadaId)) {
       fase2 = fase2Vacia();
       guardarFase2();
     }
@@ -1491,11 +1363,11 @@
       ? tarjetaOptimizador(resultadoOptimizador)
       : (pendientes.length
         ? '<div class="vacio">Elige una jornada futura, pon tu presupuesto (en euros o en columnas) y pulsa «Calcular».</div>'
-        : `<div class="vacio">No hay ninguna jornada futura cargada: el optimizador necesita los 15 partidos de la próxima para poder doblar.
-            <div class="barra-acciones" style="margin-top:10px">
+        : `<div class="vacio">No hay ninguna jornada futura cargada: el optimizador necesita los 15 partidos de la próxima para poder doblar.${esAdmin()
+            ? `<div class="barra-acciones" style="margin-top:10px">
               <button class="boton" data-accion="cargar-calendario">Buscar la próxima jornada</button>
-            </div>
-          </div>`);
+            </div>`
+            : ''}</div>`);
 
     const idFase2 = $('#selector-pendiente').value;
     if (fase2.jornadaId && fase2.jornadaId === idFase2) {
@@ -1539,72 +1411,26 @@
   }
 
   /* ------------------------------ pronósticos ------------------------- */
-  function cargarPronosticos() {
-    try {
-      const bruto = localStorage.getItem(PRONOSTICOS_CLAVE);
-      if (!bruto) return;
-      const datos = JSON.parse(bruto);
-      const lista = Array.isArray(datos) ? datos
-        : (datos && Array.isArray(datos.pronosticos) ? datos.pronosticos : []);
-      pronosticos = lista.filter(p => p && Array.isArray(p.partidos));
-    } catch (error) {
-      console.warn('No se pudo recuperar los pronósticos guardados:', error);
-    }
-  }
-
   let cambiosPronosticos = 0;
 
+  /** Guarda los pronósticos (solo administrador) en la base local. */
   function guardarPronosticosEnNavegador() {
     cambiosPronosticos += 1;
-    try {
-      if (!pronosticos.length) localStorage.removeItem(PRONOSTICOS_CLAVE);
-      else localStorage.setItem(PRONOSTICOS_CLAVE, JSON.stringify(pronosticos));
-    } catch (error) {
-      console.warn('No se pudo guardar los pronósticos en este navegador:', error);
-    }
-    subirPronosticosServidor();
-  }
-
-  /** Sube los pronósticos guardados a la base local del servidor. */
-  function subirPronosticosServidor() {
-    if (location.protocol === 'file:') return;
+    if (!esAdmin()) return;
     enviarJson('/api/pronosticos', {
       pronosticos,
       actualizado: new Date().toISOString()
     }).catch(error => {
-      console.warn('No se pudo guardar los pronósticos en el servidor; queda la copia del navegador:', error);
+      console.warn('No se pudo guardar los pronósticos en la base local:', error);
     });
   }
 
-  /**
-   * Al arrancar: si la base ya tiene pronósticos, mandan los suyos; si nunca
-   * se han guardado allí, sube los que había en este navegador (migración).
-   */
-  async function cargarPronosticosServidor() {
-    if (location.protocol === 'file:') return;
-    const cambiosAlEmpezar = cambiosPronosticos;
-    try {
-      const datos = await pedirJson('/api/pronosticos');
-      if (cambiosPronosticos !== cambiosAlEmpezar) return;
-      const guardadosEnServidor = Boolean(datos && (datos.actualizado ||
-        (Array.isArray(datos.pronosticos) && datos.pronosticos.length)));
-      if (guardadosEnServidor) {
-        const remotos = Array.isArray(datos.pronosticos)
-          ? datos.pronosticos.filter(p => p && Array.isArray(p.partidos))
-          : [];
-        pronosticos = remotos;
-        cambiosPronosticos += 1;
-        try {
-          if (pronosticos.length) localStorage.setItem(PRONOSTICOS_CLAVE, JSON.stringify(pronosticos));
-          else localStorage.removeItem(PRONOSTICOS_CLAVE);
-        } catch (error) { /* la copia del servidor ya está */ }
-        renderMetodos();
-      } else if (pronosticos.length) {
-        subirPronosticosServidor();
-      }
-    } catch (error) {
-      console.warn('No se pudo leer los pronósticos del servidor; uso la copia del navegador:', error);
-    }
+  /** Carga los pronósticos guardados del administrador. */
+  async function cargarPronosticosDeServidor() {
+    if (!esAdmin()) { pronosticos = []; return; }
+    const datos = await pedirJson('/api/pronosticos');
+    pronosticos = (Array.isArray(datos.pronosticos) ? datos.pronosticos : [])
+      .filter(p => p && Array.isArray(p.partidos));
   }
 
   function clavePronostico(pr) {
@@ -3991,27 +3817,6 @@
       });
     }
 
-    // Otra pestaña ha guardado: recargamos sin perder lo que estamos editando.
-    window.addEventListener('storage', evento => {
-      if (evento.key !== CLAVE || !evento.newValue) return;
-      try {
-        const datos = JSON.parse(evento.newValue);
-        if (!datos || !Array.isArray(datos.jornadas)) return;
-        estado = {
-          jornadas: datos.jornadas,
-          quinielas: Array.isArray(datos.quinielas) ? datos.quinielas : [],
-          actualizado: typeof datos.actualizado === 'string' ? datos.actualizado : ''
-        };
-        if (editor && !estado.jornadas.some(j => j.id === editor.jornadaId)) editor = null;
-        resultadoOptimizador = null;
-        consejo = null;
-        refrescar();
-        actualizarDatalist();
-      } catch (error) {
-        console.warn('No se pudo aplicar el cambio de otra pestaña:', error);
-      }
-    });
-
     $('#input-csv').addEventListener('change', async evento => {
       const archivo = evento.target.files && evento.target.files[0];
       if (!archivo) return;
@@ -4050,28 +3855,170 @@
     });
   }
 
-  /* ------------------------------ arranque --------------------------- */
-  function iniciar() {
-    cargarEstado();
-    cargarFase2();
-    cargarPronosticos();
-    crearFormulario();
-    conectarEventos();
-    recalcular();
-    actualizarDatalist();
-    render();
-    ponerEstadoGuardado(estado.jornadas.length || estado.quinielas.length
-      ? 'Guardado en este navegador'
-      : 'Sin datos guardados');
-    cargarEstadoSync();
-    cargarDelServidor();
+  /* ------------------------------ sesión y acceso -------------------- */
+  function mensajeAuth(texto, ok) {
+    const el = $('#auth-mensaje');
+    if (!el) return;
+    el.textContent = texto || '';
+    el.hidden = !texto;
+    el.className = ok ? 'nota ok' : 'nota';
   }
 
-  /** Carga desde la base local: primero jornadas y quinielas, luego Fase 2 y pronósticos. */
-  async function cargarDelServidor() {
+  /** Ventana de acceso: crear administrador (primer arranque), entrar o registrarse. */
+  function mostrarAuth(hayAdmin, mensaje) {
+    const pantalla = $('#pantalla-auth');
+    if (!pantalla) return;
+    pantalla.hidden = false;
+    $('#form-admin-inicial').hidden = Boolean(hayAdmin);
+    $('#auth-acceso').hidden = !hayAdmin;
+    $('#form-registro').hidden = true;
+    $('#form-entrar').hidden = false;
+    const chip = $('#usuario-actual');
+    if (chip) chip.textContent = 'Sin sesión';
+    const salir = $('#boton-salir');
+    if (salir) salir.hidden = true;
+    const subtitulo = $('#auth-subtitulo');
+    if (subtitulo) {
+      subtitulo.textContent = hayAdmin
+        ? 'Inicia sesión o crea una cuenta de usuario.'
+        : 'Primer arranque: crea la cuenta de administrador.';
+    }
+    mensajeAuth(mensaje || '');
+  }
+
+  function ocultarAuth() {
+    const pantalla = $('#pantalla-auth');
+    if (pantalla) pantalla.hidden = true;
+  }
+
+  /** Muestra u oculta lo que es solo para administradores y coloca la pestaña inicial. */
+  function aplicarRol() {
+    const admin = esAdmin();
+    document.querySelectorAll('[data-solo-admin]').forEach(el => { el.hidden = !admin; });
+    const chip = $('#usuario-actual');
+    if (chip && usuarioActual) {
+      chip.textContent = `${usuarioActual.nombre} · ${admin ? 'administrador' : 'usuario'}`;
+      chip.className = admin ? 'chip' : 'chip neutro';
+    }
+    const salir = $('#boton-salir');
+    if (salir) salir.hidden = !usuarioActual;
+    if (!admin) activarTab('quinielas');
+  }
+
+  function valorCampo(form, nombre) {
+    const campo = form ? form.elements[nombre] : null;
+    return campo ? String(campo.value || '') : '';
+  }
+
+  function conectarAuth() {
+    const entrar = $('#form-entrar');
+    if (entrar) {
+      entrar.addEventListener('submit', async evento => {
+        evento.preventDefault();
+        mensajeAuth('');
+        const usuario = valorCampo(entrar, 'usuario').trim();
+        const contrasena = valorCampo(entrar, 'contrasena');
+        if (!usuario || !contrasena) { mensajeAuth('Escribe tu usuario y tu contraseña.'); return; }
+        try {
+          await enviarJson('/api/sesion', { usuario, contrasena }, 'POST');
+          location.reload();
+        } catch (error) {
+          mensajeAuth(error.message === 'HTTP 401' ? 'Usuario o contraseña incorrectos.' : error.message);
+        }
+      });
+    }
+
+    const registro = $('#form-registro');
+    if (registro) {
+      registro.addEventListener('submit', async evento => {
+        evento.preventDefault();
+        mensajeAuth('');
+        const usuario = valorCampo(registro, 'usuario').trim();
+        const contrasena = valorCampo(registro, 'contrasena');
+        const repetir = valorCampo(registro, 'repetir');
+        if (contrasena !== repetir) { mensajeAuth('Las dos contraseñas no coinciden.'); return; }
+        try {
+          await enviarJson('/api/registro', { usuario, contrasena }, 'POST');
+          location.reload();
+        } catch (error) {
+          mensajeAuth(error.message);
+        }
+      });
+    }
+
+    const inicial = $('#form-admin-inicial');
+    if (inicial) {
+      inicial.addEventListener('submit', async evento => {
+        evento.preventDefault();
+        mensajeAuth('');
+        const usuario = valorCampo(inicial, 'usuario').trim();
+        const contrasena = valorCampo(inicial, 'contrasena');
+        const repetir = valorCampo(inicial, 'repetir');
+        if (contrasena !== repetir) { mensajeAuth('Las dos contraseñas no coinciden.'); return; }
+        try {
+          await enviarJson('/api/registro-inicial', { usuario, contrasena }, 'POST');
+          location.reload();
+        } catch (error) {
+          mensajeAuth(error.message);
+        }
+      });
+    }
+
+    document.addEventListener('click', async evento => {
+      const boton = evento.target.closest && evento.target.closest('[data-accion]');
+      if (!boton) return;
+      if (boton.dataset.accion === 'auth-mostrar-registro') {
+        $('#form-entrar').hidden = true;
+        $('#form-registro').hidden = false;
+        mensajeAuth('');
+      }
+      if (boton.dataset.accion === 'auth-mostrar-login') {
+        $('#form-registro').hidden = true;
+        $('#form-entrar').hidden = false;
+        mensajeAuth('');
+      }
+      if (boton.dataset.accion === 'salir') {
+        try {
+          await enviarJson('/api/salir', {}, 'POST');
+        } catch (error) { /* la sesión se limpia igualmente */ }
+        location.reload();
+      }
+    });
+  }
+
+  /** Carga los datos de la sesión desde la base local y pinta la app. */
+  async function cargarDatosDeServidor() {
     await cargarEstadoServidor();
-    await cargarFase2Servidor();
-    await cargarPronosticosServidor();
+    await cargarFase2DeServidor();
+    await cargarPronosticosDeServidor();
+    avisoFalloGuardado = false;
+    refrescar();
+    actualizarDatalist();
+    ponerEstadoGuardado(estado.jornadas.length || estado.quinielas.length
+      ? 'Guardado en la base local'
+      : 'Sin datos guardados');
+    if (esAdmin()) cargarEstadoSync();
+  }
+
+  /* ------------------------------ arranque --------------------------- */
+  async function iniciar() {
+    crearFormulario();
+    conectarEventos();
+    conectarAuth();
+    try {
+      const sesion = await pedirJson('/api/sesion');
+      if (!sesion.usuario) {
+        mostrarAuth(Boolean(sesion.hayAdmin));
+        return;
+      }
+      usuarioActual = sesion.usuario;
+      ocultarAuth();
+      aplicarRol();
+      await cargarDatosDeServidor();
+    } catch (error) {
+      console.error('No se pudo iniciar la app:', error);
+      mostrarAuth(true, 'No se pudo conectar con el servidor local. Ejecuta «npm start» y abre http://localhost:5173.');
+    }
   }
 
   document.addEventListener('DOMContentLoaded', iniciar);

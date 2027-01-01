@@ -7,7 +7,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { sincronizar, estadoProveedores, proveedorCalendario } = require('./sincronizacion/proveedores');
-const { crearBase, migrarEstadoJson, USUARIO_LOCAL } = require('./sincronizacion/base');
+const { crearBase, migrarEstadoJson } = require('./sincronizacion/base');
 
 const RAIZ = __dirname;
 cargarEnv();
@@ -67,6 +67,43 @@ function responderJson(res, codigo, datos) {
 function origenPermitido(req) {
   const origen = req.headers.origin;
   return !origen || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origen);
+}
+
+const COOKIE_SESION = 'qlsesion';
+const DIAS_SESION = 30;
+
+function leerCookies(req) {
+  const salida = {};
+  String(req.headers.cookie || '').split(';').forEach(parte => {
+    const i = parte.indexOf('=');
+    if (i < 0) return;
+    const nombre = parte.slice(0, i).trim();
+    const valor = parte.slice(i + 1).trim();
+    if (!nombre) return;
+    try { salida[nombre] = decodeURIComponent(valor); } catch (error) { salida[nombre] = valor; }
+  });
+  return salida;
+}
+
+function cabeceraCookie(token, maxAge) {
+  return `${COOKIE_SESION}=${encodeURIComponent(token || '')}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
+}
+
+function tokenDePeticion(req) {
+  return leerCookies(req)[COOKIE_SESION] || '';
+}
+
+function errorHttp(codigo, mensaje) {
+  const error = new Error(mensaje);
+  error.codigo = codigo;
+  return error;
+}
+
+/** Crea la sesión, pone la cookie y responde con el usuario. */
+function responderConSesion(res, usuario) {
+  const sesion = base.crearSesion(usuario.id, DIAS_SESION);
+  res.setHeader('Set-Cookie', cabeceraCookie(sesion.token, DIAS_SESION * 24 * 60 * 60));
+  responderJson(res, 200, { ok: true, usuario });
 }
 
 /** Lee el cuerpo JSON de una petición PUT. Lanza un error con `codigo` HTTP si falla. */
@@ -167,19 +204,108 @@ function servirArchivo(ruta, res) {
 }
 
 /* ------------------------------ API -------------------------------- */
-/* Datos comunes: jornadas. Datos del usuario: quinielas, Fase 2 y
-   pronósticos. Mientras no haya inicio de sesión todo va con «local». */
+/* Datos comunes: jornadas. Datos de cada usuario: sus quinielas. Del
+   administrador: Fase 2 (que comparten todos para el optimizador) y
+   pronósticos guardados. Todo pasa por sesión con cookie. */
 
 async function manejarApi(req, res, url) {
   const ruta = url.pathname;
   const metodo = req.method;
 
+  /* ---------- sesión y registro (público) ---------- */
+
+  if (ruta === '/api/sesion') {
+    if (metodo === 'GET') {
+      const usuario = base.usuarioDeSesion(tokenDePeticion(req));
+      responderJson(res, 200, { usuario, hayAdmin: base.hayAdmin() });
+      return;
+    }
+    if (metodo === 'POST') {
+      if (!origenPermitido(req)) {
+        responderJson(res, 403, { error: 'Origen no permitido.' });
+        return;
+      }
+      const cuerpo = cuerpoObjeto(await leerCuerpoJson(req));
+      const usuario = base.verificarCredenciales(cuerpo.usuario, cuerpo.contrasena);
+      if (!usuario) {
+        responderJson(res, 401, { error: 'Usuario o contraseña incorrectos.' });
+        return;
+      }
+      responderConSesion(res, usuario);
+      return;
+    }
+    responderJson(res, 405, { error: 'Método no permitido' });
+    return;
+  }
+
+  if (ruta === '/api/registro-inicial') {
+    if (metodo !== 'POST') {
+      responderJson(res, 405, { error: 'Método no permitido' });
+      return;
+    }
+    if (!origenPermitido(req)) {
+      responderJson(res, 403, { error: 'Origen no permitido.' });
+      return;
+    }
+    const cuerpo = cuerpoObjeto(await leerCuerpoJson(req));
+    const usuario = base.crearAdminInicial({ usuario: cuerpo.usuario, contrasena: cuerpo.contrasena });
+    responderConSesion(res, usuario);
+    return;
+  }
+
+  if (ruta === '/api/registro') {
+    if (metodo !== 'POST') {
+      responderJson(res, 405, { error: 'Método no permitido' });
+      return;
+    }
+    if (!origenPermitido(req)) {
+      responderJson(res, 403, { error: 'Origen no permitido.' });
+      return;
+    }
+    const cuerpo = cuerpoObjeto(await leerCuerpoJson(req));
+    if (!base.hayAdmin()) {
+      responderJson(res, 409, { error: 'Primero hay que crear la cuenta de administrador.' });
+      return;
+    }
+    const usuario = base.registrarUsuario({ usuario: cuerpo.usuario, contrasena: cuerpo.contrasena });
+    responderConSesion(res, usuario);
+    return;
+  }
+
+  if (ruta === '/api/salir') {
+    if (metodo !== 'POST') {
+      responderJson(res, 405, { error: 'Método no permitido' });
+      return;
+    }
+    if (!origenPermitido(req)) {
+      responderJson(res, 403, { error: 'Origen no permitido.' });
+      return;
+    }
+    base.borrarSesion(tokenDePeticion(req));
+    res.setHeader('Set-Cookie', cabeceraCookie('', 0));
+    responderJson(res, 200, { ok: true });
+    return;
+  }
+
+  /* ---------- todo lo demás necesita sesión ---------- */
+
+  const usuario = base.usuarioDeSesion(tokenDePeticion(req));
+  if (!usuario) {
+    responderJson(res, 401, { error: 'No has iniciado sesión.' });
+    return;
+  }
+  const soloAdmin = () => {
+    if (usuario.rol !== 'admin') throw errorHttp(403, 'Solo el administrador puede hacer esto.');
+  };
+
   if (ruta === '/api/estado') {
+    soloAdmin();
     responderJson(res, 200, estadoProveedores());
     return;
   }
 
   if (ruta === '/api/sincronizar') {
+    soloAdmin();
     const desde = Number(url.searchParams.get('desde')) || 1;
     const hasta = Number(url.searchParams.get('hasta')) || desde;
     const resultado = await sincronizar({ desdeJornada: desde, hastaJornada: hasta });
@@ -188,6 +314,7 @@ async function manejarApi(req, res, url) {
   }
 
   if (ruta === '/api/calendario') {
+    soloAdmin();
     const desde = Number(url.searchParams.get('desde')) || 1;
     const hasta = Number(url.searchParams.get('hasta')) || (desde + 7);
     try {
@@ -205,6 +332,7 @@ async function manejarApi(req, res, url) {
       return;
     }
     if (metodo === 'PUT') {
+      soloAdmin();
       if (!origenPermitido(req)) {
         responderJson(res, 403, { error: 'Origen no permitido.' });
         return;
@@ -220,7 +348,7 @@ async function manejarApi(req, res, url) {
 
   if (ruta === '/api/quinielas') {
     if (metodo === 'GET') {
-      responderJson(res, 200, base.leerQuinielas(USUARIO_LOCAL));
+      responderJson(res, 200, base.leerQuinielas(usuario.id));
       return;
     }
     if (metodo === 'PUT') {
@@ -229,7 +357,7 @@ async function manejarApi(req, res, url) {
         return;
       }
       const cuerpo = cuerpoObjeto(await leerCuerpoJson(req));
-      const guardado = base.guardarQuinielas(cuerpo.quinielas, USUARIO_LOCAL, { actualizado: cuerpo.actualizado });
+      const guardado = base.guardarQuinielas(cuerpo.quinielas, usuario.id, { actualizado: cuerpo.actualizado });
       responderJson(res, 200, { ok: true, quinielas: guardado.quinielas.length, actualizado: guardado.actualizado });
       return;
     }
@@ -239,16 +367,19 @@ async function manejarApi(req, res, url) {
 
   if (ruta === '/api/fase2') {
     if (metodo === 'GET') {
-      responderJson(res, 200, base.leerFase2(USUARIO_LOCAL));
+      // El administrador la edita; los usuarios normales usan la suya para el optimizador.
+      const dueno = usuario.rol === 'admin' ? usuario : base.usuarioAdmin();
+      responderJson(res, 200, dueno ? base.leerFase2(dueno.id) : { fase2: null, actualizado: '' });
       return;
     }
     if (metodo === 'PUT') {
+      soloAdmin();
       if (!origenPermitido(req)) {
         responderJson(res, 403, { error: 'Origen no permitido.' });
         return;
       }
       const cuerpo = cuerpoObjeto(await leerCuerpoJson(req));
-      const guardado = base.guardarFase2(cuerpo.fase2 || null, USUARIO_LOCAL, { actualizado: cuerpo.actualizado });
+      const guardado = base.guardarFase2(cuerpo.fase2 || null, usuario.id, { actualizado: cuerpo.actualizado });
       responderJson(res, 200, { ok: true, activa: Boolean(guardado.fase2), actualizado: guardado.actualizado });
       return;
     }
@@ -257,8 +388,9 @@ async function manejarApi(req, res, url) {
   }
 
   if (ruta === '/api/pronosticos') {
+    soloAdmin();
     if (metodo === 'GET') {
-      responderJson(res, 200, base.leerPronosticos(USUARIO_LOCAL));
+      responderJson(res, 200, base.leerPronosticos(usuario.id));
       return;
     }
     if (metodo === 'PUT') {
@@ -267,7 +399,7 @@ async function manejarApi(req, res, url) {
         return;
       }
       const cuerpo = cuerpoObjeto(await leerCuerpoJson(req));
-      const guardado = base.guardarPronosticos(cuerpo.pronosticos, USUARIO_LOCAL, { actualizado: cuerpo.actualizado });
+      const guardado = base.guardarPronosticos(cuerpo.pronosticos, usuario.id, { actualizado: cuerpo.actualizado });
       responderJson(res, 200, { ok: true, pronosticos: guardado.pronosticos.length, actualizado: guardado.actualizado });
       return;
     }

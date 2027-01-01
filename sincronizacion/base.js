@@ -11,6 +11,15 @@ const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const { normalizarEstado } = require('./almacen');
+const {
+  normalizarUsuario,
+  validarUsuario,
+  validarClave,
+  crearHash,
+  verificarClave,
+  crearToken,
+  hashToken
+} = require('./auth');
 
 const USUARIO_LOCAL = 'local';
 const MAX_JORNADAS = 5000;
@@ -29,7 +38,17 @@ const ESQUEMA = `
   CREATE TABLE IF NOT EXISTS usuarios (
     id TEXT PRIMARY KEY,
     nombre TEXT NOT NULL UNIQUE,
-    creado TEXT NOT NULL
+    creado TEXT NOT NULL,
+    rol TEXT NOT NULL DEFAULT 'usuario',
+    clave_hash TEXT,
+    clave_salt TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS sesiones (
+    token_hash TEXT PRIMARY KEY,
+    usuario_id TEXT NOT NULL REFERENCES usuarios(id),
+    creado TEXT NOT NULL,
+    expira TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS jornadas (
@@ -79,6 +98,24 @@ function sello(valor) {
   return fechaValida(valor) ? valor : new Date().toISOString();
 }
 
+function errorDatos(mensaje, codigo) {
+  const error = new Error(mensaje);
+  error.codigo = codigo || 400;
+  return error;
+}
+
+/** Añade las columnas de usuario/contraseña a bases creadas antes del login. */
+function migrarColumnasUsuarios(db) {
+  const columnas = db.prepare('PRAGMA table_info(usuarios)').all().map(c => c.name);
+  if (!columnas.includes('rol')) db.exec("ALTER TABLE usuarios ADD COLUMN rol TEXT NOT NULL DEFAULT 'usuario'");
+  if (!columnas.includes('clave_hash')) db.exec('ALTER TABLE usuarios ADD COLUMN clave_hash TEXT');
+  if (!columnas.includes('clave_salt')) db.exec('ALTER TABLE usuarios ADD COLUMN clave_salt TEXT');
+}
+
+function usuarioPublico(fila) {
+  return fila ? { id: fila.id, nombre: fila.nombre, rol: fila.rol || 'usuario', creado: fila.creado } : null;
+}
+
 function aEnteroONulo(valor) {
   if (valor === '' || valor === null || valor === undefined) return null;
   const numero = Number(valor);
@@ -96,6 +133,7 @@ function crearBase(ruta) {
   if (ruta !== ':memory:') fs.mkdirSync(path.dirname(ruta), { recursive: true });
   const db = new DatabaseSync(ruta);
   db.exec(ESQUEMA);
+  migrarColumnasUsuarios(db);
 
   const base = {
     ruta,
@@ -129,8 +167,121 @@ function crearBase(ruta) {
     },
 
     usuarios() {
-      return db.prepare('SELECT id, nombre, creado FROM usuarios ORDER BY creado, id').all()
-        .map(fila => ({ id: fila.id, nombre: fila.nombre, creado: fila.creado }));
+      return db.prepare('SELECT id, nombre, rol, creado FROM usuarios ORDER BY creado, id').all()
+        .map(usuarioPublico);
+    },
+
+    /* ------------------------------ cuentas y sesiones -------------- */
+
+    hayAdmin() {
+      return Boolean(db.prepare("SELECT 1 AS hay FROM usuarios WHERE rol = 'admin' LIMIT 1").get());
+    },
+
+    usuarioAdmin() {
+      return usuarioPublico(db.prepare(
+        "SELECT id, nombre, rol, creado FROM usuarios WHERE rol = 'admin' ORDER BY creado, id LIMIT 1"
+      ).get());
+    },
+
+    usuarioPorNombre(nombre) {
+      return usuarioPublico(db.prepare('SELECT id, nombre, rol, creado FROM usuarios WHERE nombre = ?')
+        .get(normalizarUsuario(nombre)));
+    },
+
+    /** Registro abierto: crea siempre un usuario normal. */
+    registrarUsuario(datos) {
+      const compruebaUsuario = validarUsuario(datos && datos.usuario);
+      if (!compruebaUsuario.ok) throw errorDatos(compruebaUsuario.error, 400);
+      const compruebaClave = validarClave(datos && datos.contrasena);
+      if (!compruebaClave.ok) throw errorDatos(compruebaClave.error, 400);
+      if (base.usuarioPorNombre(compruebaUsuario.valor)) {
+        throw errorDatos('Ese nombre de usuario ya está en uso.', 409);
+      }
+      const { hash, salt } = crearHash(datos.contrasena);
+      db.prepare("INSERT INTO usuarios (id, nombre, rol, creado, clave_hash, clave_salt) VALUES (?, ?, 'usuario', ?, ?, ?)")
+        .run(compruebaUsuario.valor, compruebaUsuario.valor, new Date().toISOString(), hash, salt);
+      return base.usuarioPorNombre(compruebaUsuario.valor);
+    },
+
+    /**
+     * Primer arranque: crea el administrador. Hereda los datos del antiguo
+     * usuario «local» (quinielas, Fase 2 y pronósticos).
+     */
+    crearAdminInicial(datos) {
+      if (base.hayAdmin()) throw errorDatos('Ya existe un administrador. Inicia sesión con tu cuenta.', 409);
+      const compruebaUsuario = validarUsuario(datos && datos.usuario);
+      if (!compruebaUsuario.ok) throw errorDatos(compruebaUsuario.error, 400);
+      const compruebaClave = validarClave(datos && datos.contrasena);
+      if (!compruebaClave.ok) throw errorDatos(compruebaClave.error, 400);
+      const id = compruebaUsuario.valor;
+      const { hash, salt } = crearHash(datos.contrasena);
+      const ahora = new Date().toISOString();
+
+      db.exec('BEGIN');
+      try {
+        const existente = db.prepare('SELECT id FROM usuarios WHERE id = ? OR nombre = ?').get(id, id);
+        if (existente && existente.id !== USUARIO_LOCAL) {
+          throw errorDatos('Ese nombre de usuario ya está en uso.', 409);
+        }
+        if (existente) {
+          db.prepare("UPDATE usuarios SET rol = 'admin', clave_hash = ?, clave_salt = ?, nombre = ? WHERE id = ?")
+            .run(hash, salt, id, existente.id);
+        } else {
+          db.prepare("INSERT INTO usuarios (id, nombre, rol, creado, clave_hash, clave_salt) VALUES (?, ?, 'admin', ?, ?, ?)")
+            .run(id, id, ahora, hash, salt);
+        }
+        if (id !== USUARIO_LOCAL) {
+          db.prepare('UPDATE quinielas SET usuario_id = ? WHERE usuario_id = ?').run(id, USUARIO_LOCAL);
+          db.prepare('UPDATE OR REPLACE fase2 SET usuario_id = ? WHERE usuario_id = ?').run(id, USUARIO_LOCAL);
+          db.prepare('UPDATE OR REPLACE pronosticos SET usuario_id = ? WHERE usuario_id = ?').run(id, USUARIO_LOCAL);
+          db.prepare('DELETE FROM usuarios WHERE id = ?').run(USUARIO_LOCAL);
+        }
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return base.usuarioPorNombre(id);
+    },
+
+    verificarCredenciales(nombre, clave) {
+      const fila = db.prepare(
+        'SELECT id, nombre, rol, creado, clave_hash, clave_salt FROM usuarios WHERE nombre = ?'
+      ).get(normalizarUsuario(nombre));
+      if (!fila || !fila.clave_hash || !fila.clave_salt) return null;
+      if (!verificarClave(clave, fila.clave_salt, fila.clave_hash)) return null;
+      return usuarioPublico(fila);
+    },
+
+    crearSesion(usuarioId, duracionDias) {
+      const token = crearToken();
+      const ahora = new Date();
+      const dias = Number.isFinite(duracionDias) && duracionDias > 0 ? duracionDias : 30;
+      const expira = new Date(ahora.getTime() + dias * 24 * 60 * 60 * 1000);
+      db.prepare('DELETE FROM sesiones WHERE expira <= ?').run(ahora.toISOString());
+      db.prepare('INSERT INTO sesiones (token_hash, usuario_id, creado, expira) VALUES (?, ?, ?, ?)')
+        .run(hashToken(token), String(usuarioId), ahora.toISOString(), expira.toISOString());
+      return { token, expira: expira.toISOString() };
+    },
+
+    usuarioDeSesion(token) {
+      if (!token) return null;
+      const fila = db.prepare(
+        `SELECT u.id, u.nombre, u.rol, u.creado, s.expira
+         FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
+         WHERE s.token_hash = ?`
+      ).get(hashToken(token));
+      if (!fila) return null;
+      if (Date.parse(fila.expira) <= Date.now()) {
+        base.borrarSesion(token);
+        return null;
+      }
+      return usuarioPublico(fila);
+    },
+
+    borrarSesion(token) {
+      if (!token) return;
+      db.prepare('DELETE FROM sesiones WHERE token_hash = ?').run(hashToken(token));
     },
 
     /* ------------------------------ jornadas (comunes) --------------- */

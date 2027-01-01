@@ -8,7 +8,7 @@ Una web local, sin cuentas, sin nube y sin dependencias. Todo se calcula en tu e
 [![Sin dependencias](https://img.shields.io/badge/dependencias-0-2ea44f?style=flat-square)](package.json)
 [![Hecho con JavaScript](https://img.shields.io/badge/JavaScript-vanilla-f7df1e?style=flat-square&logo=javascript&logoColor=black)](js/)
 [![Local y privado](https://img.shields.io/badge/datos-100%25%20locales-1f6feb?style=flat-square)](#-dónde-se-guardan-tus-datos)
-[![Tests](https://img.shields.io/badge/tests-110%20passing-2ea44f?style=flat-square)](tests/)
+[![Tests](https://img.shields.io/badge/tests-122%20passing-2ea44f?style=flat-square)](tests/)
 [![Español](https://img.shields.io/badge/idioma-español-dc380c?style=flat-square)](#)
 
 </div>
@@ -18,6 +18,7 @@ Una web local, sin cuentas, sin nube y sin dependencias. Todo se calcula en tu e
 ## 📖 Índice
 
 - [Cómo abrirla](#-cómo-abrirla)
+- [Usuarios y roles](#-usuarios-y-roles)
 - [Qué hace](#-qué-hace)
 - [El modelo](#-el-modelo)
 - [Precios, Elige 8 y pleno al 15](#-precios-elige-8-y-pleno-al-15)
@@ -35,15 +36,33 @@ Una web local, sin cuentas, sin nube y sin dependencias. Todo se calcula en tu e
 npm start          # abre http://localhost:5173
 ```
 
-o, simplemente, **doble clic en `index.html`**.
+Hace falta `npm start`: las cuentas, la sesión y los datos viven en el servidor local. Abrir `index.html` directamente con doble clic ya no sirve, porque no hay servidor que valide la sesión.
 
-| | Con `npm start` | Abriendo `index.html` |
-|---|---|---|
-| Cálculo en tu navegador | ✅ | ✅ |
-| Sincronizar resultados | ✅ | ❌ |
-| Guardar datos en tu disco | ✅ `datos/quiniela.db` (SQLite) | ❌ solo `localStorage` |
+| | Resultado |
+|---|---|
+| Cálculo en tu navegador | ✅ |
+| Sincronizar resultados | ✅ |
+| Guardar datos en tu disco | ✅ `datos/quiniela.db` (SQLite) |
+| Cuentas con contraseña | ✅ |
 
 No hay que instalar nada: solo fontanería estándar de Node.js y HTML/CSS/JS.
+
+---
+
+## 👤 Usuarios y roles
+
+La app pide iniciar sesión. Hay dos roles:
+
+| Rol | Qué puede ver y hacer |
+|---|---|
+| **Administrador** | Todas las funciones: Jornadas, Equipos, Mis quinielas, optimizador, Fase 2, revisar boleto, pronósticos guardados y métodos |
+| **Usuario** | Sus propias quinielas (ver, rellenar y guardar) y el **optimizador** de Métodos. No ve Jornadas, Equipos, Fase 2, revisión de boleto, pronósticos ni la lista de métodos |
+
+- **Primer arranque**: si no hay administrador, la app muestra la ventana «Crear el administrador». Esa cuenta recibe los datos que pertenecían al usuario antiguo `local` (las 14 quinielas, la Fase 2 y el pronóstico de la jornada 31).
+- **Registro abierto**: cualquier persona puede crear una cuenta de usuario normal con nombre de usuario (3-30 caracteres: letras, números, punto, guion o guion bajo) y contraseña (mínimo 8 caracteres). Los administradores no se crean desde el registro.
+- **Optimizador para usuarios**: calcula con el modelo Elo y la Fase 2 que prepare el administrador, sin mostrarla ni permitir editarla.
+- **Contraseñas**: se guardan cifradas con `scrypt` y sal aleatoria; nunca en claro. La sesión es una cookie `HttpOnly` que dura 30 días; el botón «Salir» la cierra.
+- **Aislamiento**: cada usuario ve solo sus quinielas. El servidor comprueba el rol en cada petición: un usuario normal no puede modificar jornadas, Fase 2 ni pronósticos, aunque llame a la API directamente.
 
 ---
 
@@ -147,7 +166,7 @@ Cada casilla sale como **bien**, **ojo**, **riesgo** o **cambia**. Debajo tienes
 
 En «Métodos» generas **4 prompts** para pegar en un modelo externo, uno por bloque de partidos. Los prompts sirven para equipos masculinos y femeninos y piden el nombre en el campo `futbolista`.
 
-La app valida el JSON de respuesta (jornada, partido, equipo, estado, URL y fecha), muestra una tabla de fichas con filtro de verificadas y candidatas y guarda prompts y respuestas en la **base local del servidor** (con `npm start`) y en una copia de este navegador (`quinielaLab.fase2`). «Exportar Fase 2» descarga un JSON e «Importar Fase 2» lo vuelve a cargar en este u otro navegador.
+La app valida el JSON de respuesta (jornada, partido, equipo, estado, URL y fecha), muestra una tabla de fichas con filtro de verificadas y candidatas y guarda prompts y respuestas en la **base local del servidor** (`datos/quiniela.db`). «Exportar Fase 2» descarga un JSON e «Importar Fase 2» lo vuelve a cargar en este u otro navegador.
 
 **Cómo pesa en el pronóstico:**
 
@@ -175,7 +194,7 @@ La columna **Fase 2** del optimizador dice, partido a partido, qué equipo baja,
 <details>
 <summary><b>📌 Guardar pronóstico y revisarlo después</b></summary>
 
-Cuando una jornada futura tiene la Fase 2 preparada con al menos una respuesta válida, el botón «Guardar pronóstico» guarda en la base local (y en una copia de `localStorage`, `quinielaLab.pronosticos`) una foto fija: el signo más probable de los 14 partidos y el marcador del pleno, con Fase 2 y sin ella, más el detalle de fichas y contexto.
+Cuando una jornada futura tiene la Fase 2 preparada con al menos una respuesta válida, el botón «Guardar pronóstico» guarda en la base local una foto fija: el signo más probable de los 14 partidos y el marcador del pleno, con Fase 2 y sin ella, más el detalle de fichas y contexto.
 
 En «Métodos», la tarjeta «Pronósticos guardados y Fase 2» muestra cada pronóstico:
 
@@ -248,12 +267,10 @@ En el optimizador hay tres estrategias para elegir los 8 partidos:
 ## 🔒 Dónde se guardan tus datos
 
 - **Con `npm start`**: el servidor guarda todo en una base **SQLite** local, `datos/quiniela.db`, usando el SQLite que ya trae Node.js (sin dependencias). El archivo no se sirve por HTTP, no se sube a ninguna parte y puedes copiarlo como respaldo.
-- **Tablas**: `jornadas` (datos comunes), `usuarios` (hoy un usuario fijo `local`; el esquema ya admite varios), `quinielas`, `fase2` y `pronosticos` (cada una ligada a su usuario).
-- **Fase 2** y **pronósticos guardados** se guardan en la base local y en una copia de `localStorage`. Si ya tenías datos solo en el navegador, se suben solos la primera vez que abres la app con `npm start`.
-- **Migración desde el sistema antiguo**: al arrancar, si la base está vacía y existe `datos/estado.json`, se importan sus jornadas y quinielas. Antes se hace una copia de respaldo (`datos/estado.json.bak-AAAA-MM-DD`) y el original no se borra.
-- **Abriendo `index.html` directamente**: no hay servidor; se usa solo el `localStorage` de ese navegador.
+- **Tablas**: `jornadas` (datos comunes), `usuarios` (cuentas con rol y contraseña cifrada), `sesiones` (cookie de acceso), `quinielas` (de cada usuario), `fase2` y `pronosticos` (del administrador).
+- **Sesión**: cookie `HttpOnly` de 30 días; el navegador no guarda datos de la app en `localStorage`.
+- **Migración desde el sistema antiguo**: al arrancar, si la base está vacía y existe `datos/estado.json`, se importan sus jornadas y quinielas. Antes se hace una copia de respaldo (`datos/estado.json.bak-AAAA-MM-DD`) y el original no se borra. Los datos del usuario antiguo `local` pasan al administrador cuando se crea su cuenta.
 - `datos/estado.json`, `datos/*.bak-*`, `datos/quiniela.db*`, `datos/cache/` y `.env` están excluidos del repositorio.
-- Si el servidor no responde, la app sigue funcionando con la copia del navegador y la sube en el siguiente guardado. Al arrancar manda la base local (o el estado más reciente si aún no hay base).
 
 ---
 
@@ -278,7 +295,8 @@ js/fase2.js                    capa externa Fase 2: prompts y validación de JSO
 js/ejemplo.js                  datos de ejemplo embebidos (generados)
 datos/ejemplo.json             los mismos datos de ejemplo
 sincronizacion/proveedores.js  fuentes de resultados, caché y cadena de respaldo
-sincronizacion/base.js         base SQLite (node:sqlite), esquema multiusuario y migración
+sincronizacion/base.js         base SQLite (node:sqlite), usuarios, sesiones, esquema multiusuario y migración
+sincronizacion/auth.js         contraseñas (scrypt) y tokens de sesión
 sincronizacion/almacen.js      guardado antiguo en estado.json (solo para migrar)
 servidor.js                    servidor local: app + API (/api/jornadas, /api/quinielas, /api/fase2, /api/pronosticos, /api/sincronizar)
 scripts/generar-ejemplo.mjs    regenera los datos de ejemplo

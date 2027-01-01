@@ -194,12 +194,23 @@ tests/*.test.js                 analisis (1085), sincronizacion (458), fase2 (19
 - Fase 2 y pronósticos que solo estaban en `localStorage` se suben solos al abrir la app con `npm start`.
 - `almacen.js` / `estado.json` quedan como sistema antiguo y respaldo.
 
+## Cuentas, roles y sesiones
+
+- Dos roles: `admin` (todas las funciones) y `usuario` (solo sus quinielas y el optimizador).
+- Contraseñas con `scrypt` y sal aleatoria (`sincronizacion/auth.js`); sesión con cookie `HttpOnly` (`qlsesion`, 30 días) guardada como hash en la tabla `sesiones`.
+- Primer arranque: `POST /api/registro-inicial` crea el administrador y hereda los datos del antiguo usuario `local`.
+- Registro abierto de usuarios normales: `POST /api/registro`.
+- El usuario normal lee la Fase 2 que prepara el administrador para calcular el optimizador, pero no puede verla ni editarla.
+- El servidor comprueba el rol en cada petición; el cliente también oculta lo que no corresponde.
+- Ya no se usa `localStorage` para los datos de la app.
+
 ## API del servidor local (`servidor.js`)
 
-- `GET/PUT /api/jornadas` — jornadas comunes (`{ jornadas, actualizado }`).
-- `GET/PUT /api/quinielas` — quinielas del usuario local (`{ quinielas, actualizado }`).
-- `GET/PUT /api/fase2` — Fase 2 activa del usuario local (`{ fase2, actualizado }`; `null` la borra).
-- `GET/PUT /api/pronosticos` — pronósticos guardados del usuario local (`{ pronosticos, actualizado }`).
+- `GET /api/sesion` · `POST /api/sesion` · `POST /api/salir` · `POST /api/registro` · `POST /api/registro-inicial` — acceso y cuentas.
+- `GET/PUT /api/jornadas` — jornadas comunes (`{ jornadas, actualizado }`). `PUT` solo administrador.
+- `GET/PUT /api/quinielas` — quinielas del usuario de la sesión (`{ quinielas, actualizado }`).
+- `GET/PUT /api/fase2` — Fase 2 del administrador (los usuarios la leen para el optimizador). `PUT` solo administrador.
+- `GET/PUT /api/pronosticos` — pronósticos guardados del administrador (`{ pronosticos, actualizado }`).
 - `GET /api/estado` — estado del guardado y de las fuentes.
 - `GET /api/sincronizar?desde=&hasta=` — descargar jornadas (la clave nunca llega al navegador).
 - `GET /api/calendario?desde=&hasta=` — próxima jornada sin resultados.
@@ -207,7 +218,7 @@ tests/*.test.js                 analisis (1085), sincronizacion (458), fase2 (19
 
 ## Comprobaciones al día
 
-- `npm test` → **110 tests, 110 pass, 0 fail** (última ejecución: 01/01/2027, con los 9 tests nuevos de base y migración).
+- `npm test` → **122 tests, 122 pass, 0 fail** (última ejecución: 01/01/2027, con los tests de base, migración, contraseñas, usuarios y sesiones).
 - `node --check` correcto en `js/analisis.js`, `js/app.js`, `sincronizacion/proveedores.js`.
 - Página: HTTP 200 en `/` y `/api/estado`; vista Jornadas muestra 24 jornadas, 360 partidos,
   179 equipos, copia del 28/11/2026 y el rango 1→25.

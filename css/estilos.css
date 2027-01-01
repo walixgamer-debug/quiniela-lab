@@ -18,6 +18,8 @@
 
 * { box-sizing: border-box; }
 
+[hidden] { display: none !important; }
+
 html, body { margin: 0; padding: 0; }
 
 body {
@@ -61,7 +63,51 @@ body {
 .marca-texto h1 { margin: 0; font-size: 22px; letter-spacing: -0.3px; }
 .marca-texto p { margin: 2px 0 0; color: var(--suave); font-size: 13.5px; }
 
+.cabecera-derecha {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.sesion { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* ------------------------------ acceso / registro --------------------- */
+.auth-fondo {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(4, 9, 18, 0.88);
+  backdrop-filter: blur(4px);
+  overflow-y: auto;
+}
+
+.auth-ventana {
+  width: 100%;
+  max-width: 430px;
+  padding: 24px 24px 20px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--panel);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.auth-cabecera { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+.auth-cabecera h2 { margin: 0; font-size: 19px; }
+.auth-cabecera .nota { margin: 2px 0 0; }
+
+.auth-form { display: flex; flex-direction: column; gap: 12px; }
+.auth-form h3 { margin: 4px 0 0; font-size: 15px; }
+.auth-form .nota { margin: 0; }
+.auth-form .barra-acciones { margin: 4px 0 0; }
+#auth-mensaje { color: var(--rojo); margin: 4px 0 10px; }
+#auth-mensaje.ok { color: var(--verde); }
 
 .tab {
   border: 1px solid transparent;
@@ -198,7 +244,7 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px 22px 50px; }
   margin-bottom: 6px;
 }
 
-.selector, input[type="number"], input[type="date"], input[type="datetime-local"], input[type="text"],
+.selector, input[type="number"], input[type="date"], input[type="datetime-local"], input[type="text"], input[type="password"],
 input:not([type]) {
   background: var(--panel-2);
   border: 1px solid var(--borde);
