@@ -5,3 +5,5 @@ datos/cache/
 datos/estado.json*
 datos/quiniela.db*
 datos/*.bak-*
+
+datos/quiniela-fly.db*

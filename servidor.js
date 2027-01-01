@@ -12,6 +12,8 @@ const { crearBase, migrarEstadoJson } = require('./sincronizacion/base');
 const RAIZ = __dirname;
 cargarEnv();
 const PUERTO = Number(process.env.PORT) || 5173;
+/* En local escucha solo en 127.0.0.1; en Fly se define HOST=0.0.0.0. */
+const HOST = process.env.HOST || '127.0.0.1';
 const RUTA_BD = process.env.QUINIELA_BD
   ? path.resolve(process.env.QUINIELA_BD)
   : path.join(RAIZ, 'datos', 'quiniela.db');
@@ -66,7 +68,25 @@ function responderJson(res, codigo, datos) {
 
 function origenPermitido(req) {
   const origen = req.headers.origin;
-  return !origen || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origen);
+  if (!origen) return true;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origen)) return true;
+  // En producción se admite el mismo dominio que atiende la petición (Fly.io o dominio propio).
+  try {
+    const url = new URL(origen);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    return Boolean(host) && url.host === host;
+  } catch (error) {
+    return false;
+  }
+}
+
+/** Detrás del proxy de Fly la petición llega como HTTP con X-Forwarded-Proto: https. */
+function peticionSegura(req) {
+  if (!req) return false;
+  if (req.socket && req.socket.encrypted) return true;
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return proto === 'https';
 }
 
 const COOKIE_SESION = 'qlsesion';
@@ -85,8 +105,9 @@ function leerCookies(req) {
   return salida;
 }
 
-function cabeceraCookie(token, maxAge) {
-  return `${COOKIE_SESION}=${encodeURIComponent(token || '')}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
+function cabeceraCookie(token, maxAge, req) {
+  const seguro = peticionSegura(req) ? '; Secure' : '';
+  return `${COOKIE_SESION}=${encodeURIComponent(token || '')}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${seguro}`;
 }
 
 function tokenDePeticion(req) {
@@ -100,9 +121,9 @@ function errorHttp(codigo, mensaje) {
 }
 
 /** Crea la sesión, pone la cookie y responde con el usuario. */
-function responderConSesion(res, usuario) {
+function responderConSesion(res, usuario, req) {
   const sesion = base.crearSesion(usuario.id, DIAS_SESION);
-  res.setHeader('Set-Cookie', cabeceraCookie(sesion.token, DIAS_SESION * 24 * 60 * 60));
+  res.setHeader('Set-Cookie', cabeceraCookie(sesion.token, DIAS_SESION * 24 * 60 * 60, req));
   responderJson(res, 200, { ok: true, usuario });
 }
 
@@ -231,7 +252,7 @@ async function manejarApi(req, res, url) {
         responderJson(res, 401, { error: 'Usuario o contraseña incorrectos.' });
         return;
       }
-      responderConSesion(res, usuario);
+      responderConSesion(res, usuario, req);
       return;
     }
     responderJson(res, 405, { error: 'Método no permitido' });
@@ -249,7 +270,7 @@ async function manejarApi(req, res, url) {
     }
     const cuerpo = cuerpoObjeto(await leerCuerpoJson(req));
     const usuario = base.crearAdminInicial({ usuario: cuerpo.usuario, contrasena: cuerpo.contrasena });
-    responderConSesion(res, usuario);
+    responderConSesion(res, usuario, req);
     return;
   }
 
@@ -272,7 +293,7 @@ async function manejarApi(req, res, url) {
       return;
     }
     const usuario = base.registrarUsuario({ usuario: cuerpo.usuario, contrasena: cuerpo.contrasena });
-    responderConSesion(res, usuario);
+    responderConSesion(res, usuario, req);
     return;
   }
 
@@ -286,7 +307,7 @@ async function manejarApi(req, res, url) {
       return;
     }
     base.borrarSesion(tokenDePeticion(req));
-    res.setHeader('Set-Cookie', cabeceraCookie('', 0));
+    res.setHeader('Set-Cookie', cabeceraCookie('', 0, req));
     responderJson(res, 200, { ok: true });
     return;
   }
@@ -515,8 +536,9 @@ const servidor = http.createServer(async (req, res) => {
   }
 });
 
-servidor.listen(PUERTO, '127.0.0.1', () => {
+servidor.listen(PUERTO, HOST, () => {
   console.log('Quiniela Lab en http://localhost:' + PUERTO);
+  if (HOST !== '127.0.0.1') console.log('Escuchando en ' + HOST + ':' + PUERTO);
   console.log('Base de datos: ' + RUTA_BD);
   if (migracion && migracion.migrado) {
     console.log(`Migración desde estado.json: ${migracion.jornadas} jornadas y ${migracion.quinielas} quinielas` +

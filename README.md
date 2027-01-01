@@ -18,6 +18,7 @@ Una web local con cuentas y roles, sin dependencias y sin nube. Todo se calcula 
 ## 📖 Índice
 
 - [Cómo abrirla](#-cómo-abrirla)
+- [Despliegue gratis en Fly.io](#despliegue-gratis-en-flyio)
 - [Capturas](#-capturas)
 - [Usuarios y roles](#-usuarios-y-roles)
 - [Qué hace](#-qué-hace)
@@ -46,7 +47,92 @@ Hace falta `npm start`: las cuentas, la sesión y los datos viven en el servidor
 | Guardar datos en tu disco | ✅ `datos/quiniela.db` (SQLite) |
 | Cuentas con contraseña | ✅ |
 
-No hay que instalar nada: solo fontanería estándar de Node.js y HTML/CSS/JS.
+No hay que instalar nada: solo fontanería estándar de Node.js y HTML/CSS/JS. Hace falta Node 22.5 o superior (para `node:sqlite`).
+
+---
+
+## Despliegue gratis en Fly.io
+
+El proyecto ya está preparado: el servidor lee `HOST`, `PORT`, `QUINIELA_BD` y `QUINIELA_DATOS`; en Fly escucha en `0.0.0.0` y guarda la base en un volumen persistente `/data`. Los archivos `Dockerfile`, `.dockerignore` y `fly.toml` están en el repositorio.
+
+Requisitos: cuenta en Fly.io, `flyctl` instalado y una tarjeta añadida en Billing. El plan gratuito da 5 $ de uso al mes; esta app cabe de sobra en ese crédito.
+
+1. **Instala `flyctl`**
+
+   Windows (PowerShell):
+
+   ```powershell
+   iwr https://fly.io/install.ps1 -useb | iex
+   ```
+
+   macOS o Linux:
+
+   ```bash
+   curl -L https://fly.io/install.sh | sh
+   ```
+
+2. **Entra o crea tu cuenta**
+
+   ```bash
+   fly auth signup    # o: fly auth login
+   ```
+
+   Añade una tarjeta en la web de Fly (Billing) para activar el crédito mensual de 5 $. Dentro del crédito no cobra.
+
+3. **Cambia el nombre de la app**
+
+   En `fly.toml`, cambia `app = "quiniela-lab-tuusuario"` por un nombre único en todo Fly (solo minúsculas, números y guiones). La región `mad` (Madrid) ya está puesta; puedes cambiarla por la tuya.
+
+4. **Crea la app y el volumen de la base**
+
+   ```bash
+   fly launch --no-deploy
+   fly volumes create quiniela_data --region mad --size 1
+   ```
+
+   Acepta los valores de `fly.toml` y responde que no a desplegar todavía.
+
+5. **Publica la app**
+
+   ```bash
+   fly deploy
+   ```
+
+   Fly construye la imagen, la arranca y crea el certificado HTTPS. La primera vez tarda un par de minutos.
+
+6. **Abre la app**
+
+   Entra en `https://<tu-app>.fly.dev` (o `fly apps open`), crea la cuenta de administrador y listo. Después, desde la ventana «Usuarios», crea las cuentas que quieras y desmarca «Permitir nuevos registros» si no quieres altas públicas.
+
+### Pasar tus datos actuales a Fly (opcional)
+
+Si quieres llevarte tus jornadas, quinielas y cuentas actuales, sube una copia limpia de la base:
+
+```bash
+node -e "const {DatabaseSync}=require('node:sqlite'); const db=new DatabaseSync('datos/quiniela.db'); db.exec(\"VACUUM INTO 'datos/quiniela-fly.db'\")"
+fly sftp put datos/quiniela-fly.db /data/quiniela.db
+fly apps restart
+```
+
+La copia lleva tus contraseñas ya cifradas, tal cual. `datos/` está excluido de Git: no subas la base al repositorio.
+
+### Comandos útiles
+
+| Comando | Para qué sirve |
+|---|---|
+| `fly status` | Ver la máquina y su estado |
+| `fly logs` | Ver los registros del servidor |
+| `fly apps open` | Abrir la app en el navegador |
+| `fly deploy` | Publicar cambios del código |
+| `fly sftp shell` | Explorar el disco `/data` |
+
+### Límites del plan gratuito
+
+- El crédito es de 5 $ al mes con tarjeta; si lo superas, Fly cobra la diferencia. Esta app usa una máquina `shared-cpu-1x` de 512 MB y un volumen de 1 GB.
+- La máquina se para sola tras un rato sin visitas y arranca en unos segundos con la primera petición (`auto_stop_machines = "stop"`).
+- La base SQLite (`/data/quiniela.db`) no se pierde: está en el volumen persistente.
+- La caché de sincronización (`datos/cache`) no está en el volumen; se regenera al sincronizar.
+- El HTTPS y el subdominio `*.fly.dev` son gratis. Si quieres un dominio propio: `fly certs add tudominio.com` y apunta el DNS a Fly.
 
 ---
 
@@ -331,6 +417,9 @@ sincronizacion/base.js         base SQLite (node:sqlite), usuarios, sesiones, es
 sincronizacion/auth.js         contraseñas (scrypt) y tokens de sesión
 sincronizacion/almacen.js      guardado antiguo en estado.json (solo para migrar)
 servidor.js                    servidor local: app + API (sesión, jornadas, quinielas, fase2, pronósticos, sincronizar y administración de usuarios)
+Dockerfile                     imagen para desplegar en Fly.io (Node 24, sin dependencias)
+fly.toml                       configuración de Fly.io: puerto, volumen /data y HTTPS
+.dockerignore                  lo que no se copia a la imagen (datos privados, tests, docs)
 scripts/generar-ejemplo.mjs    regenera los datos de ejemplo
 tests/*.test.js                tests del motor, fuentes, base/migración, cuentas y roles, almacén y Fase 2 (sin dependencias)
 docs/capturas/                 capturas de pantalla para este README

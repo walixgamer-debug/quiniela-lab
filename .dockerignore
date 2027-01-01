@@ -1,0 +1,13 @@
+.git
+.gitignore
+.freebuff
+.cloud-attachments
+.env
+node_modules
+datos/*
+!datos/ejemplo.json
+docs
+tests
+*.log
+ESTADO.md
+CALIBRACION.md

@@ -206,6 +206,13 @@ tests/*.test.js                 analisis (1085), sincronizacion (458), fase2 (19
 - El administrador puede cerrar el registro público (`registro_abierto` en `meta`): la ventana de acceso oculta «Registrarse» y `POST /api/registro` responde 403.
 - Ya no se usa `localStorage` para los datos de la app.
 
+## Despliegue (Fly.io)
+
+- `servidor.js` lee `HOST` (por defecto `127.0.0.1`; en Fly `0.0.0.0`), `PORT` (5173), `QUINIELA_BD` y `QUINIELA_DATOS`.
+- `origenPermitido` acepta `localhost`/`127.0.0.1` y también el mismo dominio que atiende la petición (`Host` o `X-Forwarded-Host`), para funcionar en `*.fly.dev` o dominio propio.
+- La cookie de sesión lleva `Secure` cuando la petición llega por HTTPS (`X-Forwarded-Proto: https`).
+- Archivos: `Dockerfile` (Node 24), `.dockerignore` y `fly.toml` (volumen `quiniela_data` en `/data`, `QUINIELA_BD=/data/quiniela.db`, HTTPS forzado, máquina `shared-cpu-1x` de 512 MB).
+
 ## API del servidor local (`servidor.js`)
 
 - `GET /api/sesion` · `POST /api/sesion` · `POST /api/salir` · `POST /api/registro` · `POST /api/registro-inicial` — acceso y cuentas. `GET /api/sesion` informa de `hayAdmin` y `registroAbierto`.

@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "description": "Analiza quinielas pasadas, detecta los equipos que más fallan y optimiza la probabilidad de acertar 15.",
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
     "start": "node servidor.js",
     "test": "node --test tests/analisis.test.js tests/sincronizacion.test.js tests/almacen.test.js tests/fase2.test.js tests/base.test.js tests/auth.test.js tests/usuarios.test.js",
