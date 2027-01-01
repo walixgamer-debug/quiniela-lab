@@ -8,7 +8,7 @@ Una web local, sin cuentas, sin nube y sin dependencias. Todo se calcula en tu e
 [![Sin dependencias](https://img.shields.io/badge/dependencias-0-2ea44f?style=flat-square)](package.json)
 [![Hecho con JavaScript](https://img.shields.io/badge/JavaScript-vanilla-f7df1e?style=flat-square&logo=javascript&logoColor=black)](js/)
 [![Local y privado](https://img.shields.io/badge/datos-100%25%20locales-1f6feb?style=flat-square)](#-dónde-se-guardan-tus-datos)
-[![Tests](https://img.shields.io/badge/tests-122%20passing-2ea44f?style=flat-square)](tests/)
+[![Tests](https://img.shields.io/badge/tests-127%20passing-2ea44f?style=flat-square)](tests/)
 [![Español](https://img.shields.io/badge/idioma-español-dc380c?style=flat-square)](#)
 
 </div>
@@ -60,6 +60,8 @@ La app pide iniciar sesión. Hay dos roles:
 
 - **Primer arranque**: si no hay administrador, la app muestra la ventana «Crear el administrador». Esa cuenta recibe los datos que pertenecían al usuario antiguo `local` (las 14 quinielas, la Fase 2 y el pronóstico de la jornada 31).
 - **Registro abierto**: cualquier persona puede crear una cuenta de usuario normal con nombre de usuario (3-30 caracteres: letras, números, punto, guion o guion bajo) y contraseña (mínimo 8 caracteres). Los administradores no se crean desde el registro.
+- **Gestión de usuarios (administrador)**: en la pestaña Métodos, la tarjeta «Usuarios y registro» lista las cuentas con su rol, fecha de alta y número de quinielas. El administrador puede crear cuentas (de usuario o de administrador), cambiar contraseñas, cambiar roles y borrar cuentas junto con sus datos. No puede quitarse el rol ni borrarse a sí mismo, y no se puede borrar al último administrador.
+- **Bloquear nuevos registros**: el administrador puede desactivar «Permitir nuevos registros». Con el registro cerrado, la ventana de acceso oculta «Registrarse» y el servidor rechaza cualquier alta pública; solo el administrador puede crear cuentas.
 - **Optimizador para usuarios**: calcula con el modelo Elo y la Fase 2 que prepare el administrador, sin mostrarla ni permitir editarla.
 - **Contraseñas**: se guardan cifradas con `scrypt` y sal aleatoria; nunca en claro. La sesión es una cookie `HttpOnly` que dura 30 días; el botón «Salir» la cierra.
 - **Aislamiento**: cada usuario ve solo sus quinielas. El servidor comprueba el rol en cada petición: un usuario normal no puede modificar jornadas, Fase 2 ni pronósticos, aunque llame a la API directamente.

@@ -202,11 +202,16 @@ tests/*.test.js                 analisis (1085), sincronizacion (458), fase2 (19
 - Registro abierto de usuarios normales: `POST /api/registro`.
 - El usuario normal lee la Fase 2 que prepara el administrador para calcular el optimizador, pero no puede verla ni editarla.
 - El servidor comprueba el rol en cada petición; el cliente también oculta lo que no corresponde.
+- Gestión de usuarios (solo administrador): listar, crear (rol usuario o admin), cambiar contraseña, cambiar rol y borrar cuenta con todos sus datos. No puede quitarse su propio rol ni borrarse a sí mismo; el último administrador no se puede borrar ni degradar.
+- El administrador puede cerrar el registro público (`registro_abierto` en `meta`): la ventana de acceso oculta «Registrarse» y `POST /api/registro` responde 403.
 - Ya no se usa `localStorage` para los datos de la app.
 
 ## API del servidor local (`servidor.js`)
 
-- `GET /api/sesion` · `POST /api/sesion` · `POST /api/salir` · `POST /api/registro` · `POST /api/registro-inicial` — acceso y cuentas.
+- `GET /api/sesion` · `POST /api/sesion` · `POST /api/salir` · `POST /api/registro` · `POST /api/registro-inicial` — acceso y cuentas. `GET /api/sesion` informa de `hayAdmin` y `registroAbierto`.
+- `GET/POST /api/admin/usuarios` — lista cuentas o crea una (`{ usuario, contrasena, rol }`). Solo administrador.
+- `PUT/DELETE /api/admin/usuarios/:id` — cambia contraseña o rol (`{ rol, contrasena }`) o borra la cuenta. Solo administrador.
+- `PUT /api/admin/registro` — abre o cierra el registro público (`{ abierto }`). Solo administrador.
 - `GET/PUT /api/jornadas` — jornadas comunes (`{ jornadas, actualizado }`). `PUT` solo administrador.
 - `GET/PUT /api/quinielas` — quinielas del usuario de la sesión (`{ quinielas, actualizado }`).
 - `GET/PUT /api/fase2` — Fase 2 del administrador (los usuarios la leen para el optimizador). `PUT` solo administrador.
@@ -218,7 +223,7 @@ tests/*.test.js                 analisis (1085), sincronizacion (458), fase2 (19
 
 ## Comprobaciones al día
 
-- `npm test` → **122 tests, 122 pass, 0 fail** (última ejecución: 01/01/2027, con los tests de base, migración, contraseñas, usuarios y sesiones).
+- `npm test` → **127 tests, 127 pass, 0 fail** (última ejecución: 01/01/2027, con los tests de base, migración, contraseñas, usuarios, sesiones y gestión de cuentas).
 - `node --check` correcto en `js/analisis.js`, `js/app.js`, `sincronizacion/proveedores.js`.
 - Página: HTTP 200 en `/` y `/api/estado`; vista Jornadas muestra 24 jornadas, 360 partidos,
   179 equipos, copia del 28/11/2026 y el rango 1→25.

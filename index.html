@@ -45,6 +45,7 @@
           <label class="campo">Contraseña
             <input name="contrasena" type="password" autocomplete="current-password" required />
           </label>
+          <p class="nota" id="auth-registro-cerrado" hidden>El registro de nuevos usuarios está cerrado. Pide una cuenta al administrador.</p>
           <div class="barra-acciones">
             <button class="boton" type="submit">Entrar</button>
             <button class="boton secundario" type="button" data-accion="auth-mostrar-registro">Registrarse</button>
@@ -455,6 +456,37 @@
           contexto ayudaron o perjudicaron. Los pronósticos se guardan en la base local del servidor.
         </p>
         <div id="pronosticos-guardados"></div>
+      </div>
+
+      <div class="tarjeta" id="tarjeta-usuarios" data-solo-admin>
+        <div class="fila-entre">
+          <h2>Usuarios y registro</h2>
+          <span class="chip neutro" id="chip-usuarios">—</span>
+        </div>
+        <p class="nota">
+          Crea cuentas, cambia contraseñas y roles, y decide si alguien puede registrarse desde la ventana de acceso.
+          Los usuarios normales solo ven sus quinielas y el optimizador. El administrador tiene todas las funciones.
+        </p>
+        <label class="campo" style="flex-direction:row;align-items:center;gap:8px;margin-bottom:12px">
+          <input type="checkbox" id="check-registro-abierto" /> Permitir nuevos registros
+        </label>
+        <form id="form-crear-usuario" class="barra-acciones" novalidate>
+          <label class="campo">Usuario
+            <input name="usuario" type="text" autocomplete="off" placeholder="De 3 a 30 caracteres" required />
+          </label>
+          <label class="campo">Contraseña
+            <input name="contrasena" type="password" autocomplete="new-password" placeholder="Mínimo 8" required />
+          </label>
+          <label class="campo">Rol
+            <select name="rol" class="selector">
+              <option value="usuario">Usuario normal</option>
+              <option value="admin">Administrador</option>
+            </select>
+          </label>
+          <button class="boton" type="submit">Crear usuario</button>
+          <span class="mensaje" id="mensaje-usuarios"></span>
+        </form>
+        <div id="lista-usuarios"></div>
       </div>
 
       <div class="tarjeta" data-solo-admin>

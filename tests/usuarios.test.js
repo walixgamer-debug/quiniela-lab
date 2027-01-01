@@ -181,3 +181,103 @@ test('una base del sistema antiguo recibe las columnas de rol y contraseña', t 
   base.crearAdminInicial({ usuario: 'admin', contrasena: 'secreto-123' });
   assert.strictEqual(base.leerQuinielas('admin').quinielas.length, 1);
 });
+
+test('el registro de nuevos usuarios se puede cerrar y volver a abrir', t => {
+  const { abrir } = entorno(t);
+  const base = abrir();
+  base.crearAdminInicial({ usuario: 'admin', contrasena: 'secreto-123' });
+
+  // Abierto por defecto.
+  assert.strictEqual(base.registroAbierto(), true);
+  assert.strictEqual(base.guardarRegistroAbierto(false), false);
+  assert.strictEqual(base.registroAbierto(), false);
+  assert.strictEqual(base.guardarRegistroAbierto(true), true);
+  assert.strictEqual(base.registroAbierto(), true);
+});
+
+test('el administrador crea cuentas con rol y lista los usuarios con sus quinielas', t => {
+  const { abrir } = entorno(t);
+  const base = abrir();
+  base.crearAdminInicial({ usuario: 'admin', contrasena: 'secreto-123' });
+  base.registrarUsuario({ usuario: 'ana', contrasena: 'clave-ana-1' });
+  base.guardarQuinielas([{ id: 'q1', jornadaId: 'J1', signos: ['1'] }], 'ana');
+  base.guardarQuinielas([{ id: 'q2', jornadaId: 'J1', signos: ['X'] }, { id: 'q3', jornadaId: 'J1', signos: ['2'] }], 'ana');
+
+  const luis = base.crearUsuario({ usuario: 'Luis', contrasena: 'clave-luis-1', rol: 'usuario' });
+  assert.strictEqual(luis.nombre, 'luis');
+  assert.strictEqual(luis.rol, 'usuario');
+  const jefa = base.crearUsuario({ usuario: 'jefa', contrasena: 'clave-jefa-1', rol: 'admin' });
+  assert.strictEqual(jefa.rol, 'admin');
+  assert.strictEqual(base.verificarCredenciales('jefa', 'clave-jefa-1').rol, 'admin');
+  assert.strictEqual(base.contarAdmins(), 2);
+
+  // Errores de alta.
+  assert.throws(() => base.crearUsuario({ usuario: 'ana', contrasena: 'clave-ana-2' }),
+    error => error.codigo === 409);
+  assert.throws(() => base.crearUsuario({ usuario: 'pepe', contrasena: 'clave-pepe-1', rol: 'root' }),
+    error => error.codigo === 400);
+  assert.throws(() => base.crearUsuario({ usuario: 'pepe', contrasena: 'corta' }),
+    error => error.codigo === 400);
+
+  const lista = base.listarUsuarios();
+  assert.deepStrictEqual(lista.map(u => u.id).sort(), ['admin', 'ana', 'jefa', 'luis']);
+  const ana = lista.find(u => u.id === 'ana');
+  assert.strictEqual(ana.quinielas, 2);
+  assert.strictEqual(lista.find(u => u.id === 'admin').quinielas, 0);
+  assert.ok(lista.every(u => u.clave_hash === undefined && u.clave_salt === undefined));
+});
+
+test('el administrador cambia contraseña y rol de un usuario', t => {
+  const { abrir } = entorno(t);
+  const base = abrir();
+  base.crearAdminInicial({ usuario: 'admin', contrasena: 'secreto-123' });
+  const ana = base.registrarUsuario({ usuario: 'ana', contrasena: 'clave-ana-1' });
+
+  base.cambiarClaveUsuario(ana.id, 'nueva-ana-2');
+  assert.strictEqual(base.verificarCredenciales('ana', 'clave-ana-1'), null);
+  assert.strictEqual(base.verificarCredenciales('ana', 'nueva-ana-2').id, 'ana');
+
+  assert.throws(() => base.cambiarClaveUsuario(ana.id, 'corta'), error => error.codigo === 400);
+  assert.throws(() => base.cambiarClaveUsuario('nadie', 'nueva-ana-2'), error => error.codigo === 404);
+
+  assert.strictEqual(base.cambiarRolUsuario('ana', 'admin').rol, 'admin');
+  assert.strictEqual(base.usuarioPorNombre('ana').rol, 'admin');
+  assert.throws(() => base.cambiarRolUsuario('ana', 'jefe'), error => error.codigo === 400);
+  assert.throws(() => base.cambiarRolUsuario('nadie', 'usuario'), error => error.codigo === 404);
+});
+
+test('no se puede quitar el rol ni borrar al último administrador', t => {
+  const { abrir } = entorno(t);
+  const base = abrir();
+  base.crearAdminInicial({ usuario: 'admin', contrasena: 'secreto-123' });
+
+  assert.throws(() => base.cambiarRolUsuario('admin', 'usuario'), error => error.codigo === 409);
+  assert.throws(() => base.borrarUsuario('admin'), error => error.codigo === 409);
+  assert.strictEqual(base.usuarioPorNombre('admin').rol, 'admin');
+});
+
+test('borrar un usuario elimina sus quinielas, su Fase 2, sus pronósticos y sus sesiones', t => {
+  const { abrir } = entorno(t);
+  const base = abrir();
+  base.crearAdminInicial({ usuario: 'admin', contrasena: 'secreto-123' });
+  const ana = base.registrarUsuario({ usuario: 'ana', contrasena: 'clave-ana-1' });
+  const luis = base.registrarUsuario({ usuario: 'luis', contrasena: 'clave-luis-1' });
+
+  base.guardarQuinielas([{ id: 'q1', jornadaId: 'J1', signos: ['1'] }], 'ana');
+  base.guardarFase2(fase2DeEjemplo(), 'ana');
+  base.guardarPronosticos([{ id: 'p1', jornadaId: 'J1' }], 'ana');
+  const sesionAna = base.crearSesion(ana.id);
+  base.guardarQuinielas([{ id: 'q2', jornadaId: 'J1', signos: ['X'] }], 'luis');
+
+  assert.deepStrictEqual(base.borrarUsuario('ana'), { id: 'ana' });
+  assert.strictEqual(base.usuarioPorNombre('ana'), null);
+  assert.strictEqual(base.usuarioDeSesion(sesionAna.token), null);
+  assert.strictEqual(base.leerQuinielas('ana').quinielas.length, 0);
+  assert.strictEqual(base.leerFase2('ana').fase2, null);
+  assert.strictEqual(base.leerPronosticos('ana').pronosticos.length, 0);
+  // Los datos de los demás siguen intactos.
+  assert.strictEqual(base.leerQuinielas('luis').quinielas.length, 1);
+  assert.strictEqual(base.usuarioPorNombre('luis').rol, 'usuario');
+  assert.throws(() => base.borrarUsuario('ana'), error => error.codigo === 404);
+});
+

@@ -3590,7 +3590,7 @@
   }
 
   function conectarEventos() {
-    document.addEventListener('click', evento => {
+    document.addEventListener('click', async evento => {
       const boton = evento.target.closest('[data-accion]');
       if (!boton) return;
       const accion = boton.dataset.accion;
@@ -3691,6 +3691,28 @@
         if (campoE8) campoE8.value = '';
         $('#aviso-consejo').textContent = '';
         renderConsejo();
+      }
+      if (accion === 'clave-usuario') {
+        const id = boton.dataset.id;
+        const nueva = prompt(`Nueva contraseña para «${id}» (mínimo 8 caracteres):`);
+        if (nueva === null) return;
+        try {
+          await enviarJson('/api/admin/usuarios/' + encodeURIComponent(id), { contrasena: nueva });
+          mensajeUsuarios('Contraseña actualizada.', true);
+        } catch (error) {
+          mensajeUsuarios(error.message);
+        }
+      }
+      if (accion === 'borrar-usuario') {
+        const id = boton.dataset.id;
+        if (!confirm(`¿Borrar la cuenta «${id}» y todas sus quinielas?`)) return;
+        try {
+          await enviarJson('/api/admin/usuarios/' + encodeURIComponent(id), {}, 'DELETE');
+          mensajeUsuarios('Cuenta borrada.', true);
+          await cargarUsuarios();
+        } catch (error) {
+          mensajeUsuarios(error.message);
+        }
       }
       if (accion === 'sincronizar') sincronizarResultados();
       if (accion === 'cargar-calendario') cargarCalendario();
@@ -3865,14 +3887,19 @@
   }
 
   /** Ventana de acceso: crear administrador (primer arranque), entrar o registrarse. */
-  function mostrarAuth(hayAdmin, mensaje) {
+  function mostrarAuth(hayAdmin, registroAbierto, mensaje) {
     const pantalla = $('#pantalla-auth');
     if (!pantalla) return;
     pantalla.hidden = false;
+    const abierto = registroAbierto !== false;
     $('#form-admin-inicial').hidden = Boolean(hayAdmin);
     $('#auth-acceso').hidden = !hayAdmin;
     $('#form-registro').hidden = true;
     $('#form-entrar').hidden = false;
+    const botonRegistro = document.querySelector('[data-accion="auth-mostrar-registro"]');
+    if (botonRegistro) botonRegistro.hidden = !abierto;
+    const avisoCerrado = $('#auth-registro-cerrado');
+    if (avisoCerrado) avisoCerrado.hidden = abierto;
     const chip = $('#usuario-actual');
     if (chip) chip.textContent = 'Sin sesión';
     const salir = $('#boton-salir');
@@ -3880,7 +3907,7 @@
     const subtitulo = $('#auth-subtitulo');
     if (subtitulo) {
       subtitulo.textContent = hayAdmin
-        ? 'Inicia sesión o crea una cuenta de usuario.'
+        ? (abierto ? 'Inicia sesión o crea una cuenta de usuario.' : 'Inicia sesión con tu cuenta.')
         : 'Primer arranque: crea la cuenta de administrador.';
     }
     mensajeAuth(mensaje || '');
@@ -3986,6 +4013,104 @@
     });
   }
 
+  /* ------------------------------ usuarios (administrador) ---------- */
+  let usuariosAdmin = [];
+  let registroAbierto = true;
+
+  function mensajeUsuarios(texto, ok) {
+    const el = $('#mensaje-usuarios');
+    if (!el) return;
+    el.textContent = texto || '';
+    el.className = ok ? 'mensaje ok' : 'mensaje';
+  }
+
+  /** Lista de cuentas y estado del registro; solo para el administrador. */
+  async function cargarUsuarios() {
+    if (!esAdmin()) return;
+    try {
+      const datos = await pedirJson('/api/admin/usuarios');
+      usuariosAdmin = Array.isArray(datos.usuarios) ? datos.usuarios : [];
+      registroAbierto = Boolean(datos.registroAbierto);
+      renderUsuarios();
+    } catch (error) {
+      console.warn('No se pudieron cargar los usuarios:', error);
+    }
+  }
+
+  function renderUsuarios() {
+    const cont = $('#lista-usuarios');
+    if (!cont) return;
+    const check = $('#check-registro-abierto');
+    if (check) check.checked = registroAbierto;
+    const chip = $('#chip-usuarios');
+    if (chip) chip.textContent = `${num(usuariosAdmin.length)} ${plural(usuariosAdmin.length, 'cuenta', 'cuentas')}`;
+    const yo = usuarioActual ? usuarioActual.id : '';
+    cont.innerHTML = `<div class="tabla-scroll"><table class="tabla">
+      <thead><tr><th>Usuario</th><th>Rol</th><th>Creado</th><th class="num">Quinielas</th><th>Acciones</th></tr></thead>
+      <tbody>${usuariosAdmin.map(u => `<tr>
+        <td>${esc(u.nombre)}${u.id === yo ? ' <span class="chip neutro">tú</span>' : ''}</td>
+        <td><select class="selector rol-usuario" data-id="${esc(u.id)}" ${u.id === yo ? 'disabled title="No puedes cambiar tu propio rol"' : ''}>
+          <option value="usuario"${u.rol === 'usuario' ? ' selected' : ''}>Usuario normal</option>
+          <option value="admin"${u.rol === 'admin' ? ' selected' : ''}>Administrador</option>
+        </select></td>
+        <td>${esc(fechaHoraTexto(u.creado))}</td>
+        <td class="num">${num(u.quinielas)}</td>
+        <td><div class="acciones-usuario">
+          <button class="boton secundario" data-accion="clave-usuario" data-id="${esc(u.id)}">Cambiar contraseña</button>
+          ${u.id === yo ? '' : `<button class="boton peligro" data-accion="borrar-usuario" data-id="${esc(u.id)}">Borrar</button>`}
+        </div></td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function conectarUsuarios() {
+    const form = $('#form-crear-usuario');
+    if (form) {
+      form.addEventListener('submit', async evento => {
+        evento.preventDefault();
+        mensajeUsuarios('');
+        const usuario = valorCampo(form, 'usuario').trim();
+        const contrasena = valorCampo(form, 'contrasena');
+        const rol = valorCampo(form, 'rol');
+        try {
+          await enviarJson('/api/admin/usuarios', { usuario, contrasena, rol }, 'POST');
+          form.reset();
+          mensajeUsuarios('Usuario creado.', true);
+          await cargarUsuarios();
+        } catch (error) {
+          mensajeUsuarios(error.message);
+        }
+      });
+    }
+    const check = $('#check-registro-abierto');
+    if (check) {
+      check.addEventListener('change', async () => {
+        mensajeUsuarios('');
+        try {
+          const datos = await enviarJson('/api/admin/registro', { abierto: check.checked });
+          registroAbierto = Boolean(datos.registroAbierto);
+          mensajeUsuarios(registroAbierto
+            ? 'Registro abierto: cualquiera puede crear una cuenta de usuario.'
+            : 'Registro bloqueado: solo el administrador puede crear cuentas.', true);
+        } catch (error) {
+          check.checked = registroAbierto;
+          mensajeUsuarios(error.message);
+        }
+      });
+    }
+    document.addEventListener('change', async evento => {
+      const select = evento.target.closest && evento.target.closest('.rol-usuario');
+      if (!select || select.disabled) return;
+      mensajeUsuarios('');
+      try {
+        await enviarJson('/api/admin/usuarios/' + encodeURIComponent(select.dataset.id), { rol: select.value });
+        mensajeUsuarios('Rol actualizado.', true);
+      } catch (error) {
+        mensajeUsuarios(error.message);
+      }
+      await cargarUsuarios();
+    });
+  }
+
   /** Carga los datos de la sesión desde la base local y pinta la app. */
   async function cargarDatosDeServidor() {
     await cargarEstadoServidor();
@@ -3997,7 +4122,10 @@
     ponerEstadoGuardado(estado.jornadas.length || estado.quinielas.length
       ? 'Guardado en la base local'
       : 'Sin datos guardados');
-    if (esAdmin()) cargarEstadoSync();
+    if (esAdmin()) {
+      cargarEstadoSync();
+      cargarUsuarios();
+    }
   }
 
   /* ------------------------------ arranque --------------------------- */
@@ -4005,10 +4133,11 @@
     crearFormulario();
     conectarEventos();
     conectarAuth();
+    conectarUsuarios();
     try {
       const sesion = await pedirJson('/api/sesion');
       if (!sesion.usuario) {
-        mostrarAuth(Boolean(sesion.hayAdmin));
+        mostrarAuth(Boolean(sesion.hayAdmin), sesion.registroAbierto !== false);
         return;
       }
       usuarioActual = sesion.usuario;
@@ -4017,7 +4146,7 @@
       await cargarDatosDeServidor();
     } catch (error) {
       console.error('No se pudo iniciar la app:', error);
-      mostrarAuth(true, 'No se pudo conectar con el servidor local. Ejecuta «npm start» y abre http://localhost:5173.');
+      mostrarAuth(true, true, 'No se pudo conectar con el servidor local. Ejecuta «npm start» y abre http://localhost:5173.');
     }
   }
 

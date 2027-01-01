@@ -203,6 +203,94 @@ function crearBase(ruta) {
       return base.usuarioPorNombre(compruebaUsuario.valor);
     },
 
+    /** Registro de nuevos usuarios: abierto por defecto; el administrador lo puede cerrar. */
+    registroAbierto() {
+      return base.leerMeta('registro_abierto') !== '0';
+    },
+
+    guardarRegistroAbierto(abierto) {
+      base.escribirMeta('registro_abierto', abierto ? '1' : '0');
+      return base.registroAbierto();
+    },
+
+    contarAdmins() {
+      return Number(db.prepare("SELECT COUNT(*) AS n FROM usuarios WHERE rol = 'admin'").get().n) || 0;
+    },
+
+    /** Lista las cuentas con su rol y cuántas quinielas tiene cada una. */
+    listarUsuarios() {
+      return db.prepare(
+        `SELECT u.id, u.nombre, u.rol, u.creado,
+                (SELECT COUNT(*) FROM quinielas q WHERE q.usuario_id = u.id) AS quinielas
+         FROM usuarios u ORDER BY u.creado, u.id`
+      ).all().map(fila => ({ ...usuarioPublico(fila), quinielas: Number(fila.quinielas) || 0 }));
+    },
+
+    /** Alta creada por el administrador; permite elegir rol («usuario» o «admin»). */
+    crearUsuario(datos) {
+      const rol = datos && datos.rol === undefined ? 'usuario' : String(datos && datos.rol);
+      if (rol !== 'usuario' && rol !== 'admin') throw errorDatos('Rol no válido.', 400);
+      const compruebaUsuario = validarUsuario(datos && datos.usuario);
+      if (!compruebaUsuario.ok) throw errorDatos(compruebaUsuario.error, 400);
+      const compruebaClave = validarClave(datos && datos.contrasena);
+      if (!compruebaClave.ok) throw errorDatos(compruebaClave.error, 400);
+      if (base.usuarioPorNombre(compruebaUsuario.valor)) {
+        throw errorDatos('Ese nombre de usuario ya está en uso.', 409);
+      }
+      const { hash, salt } = crearHash(datos.contrasena);
+      db.prepare('INSERT INTO usuarios (id, nombre, rol, creado, clave_hash, clave_salt) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(compruebaUsuario.valor, compruebaUsuario.valor, rol, new Date().toISOString(), hash, salt);
+      return base.usuarioPorNombre(compruebaUsuario.valor);
+    },
+
+    cambiarClaveUsuario(usuarioId, contrasena) {
+      const compruebaClave = validarClave(contrasena);
+      if (!compruebaClave.ok) throw errorDatos(compruebaClave.error, 400);
+      const fila = db.prepare('SELECT id FROM usuarios WHERE id = ?').get(String(usuarioId));
+      if (!fila) throw errorDatos('Ese usuario no existe.', 404);
+      const { hash, salt } = crearHash(contrasena);
+      db.prepare('UPDATE usuarios SET clave_hash = ?, clave_salt = ? WHERE id = ?').run(hash, salt, fila.id);
+      return usuarioPublico(db.prepare('SELECT id, nombre, rol, creado FROM usuarios WHERE id = ?').get(fila.id));
+    },
+
+    cambiarRolUsuario(usuarioId, rol) {
+      const nuevo = String(rol);
+      if (nuevo !== 'usuario' && nuevo !== 'admin') throw errorDatos('Rol no válido.', 400);
+      const fila = db.prepare('SELECT id, nombre, rol, creado FROM usuarios WHERE id = ?').get(String(usuarioId));
+      if (!fila) throw errorDatos('Ese usuario no existe.', 404);
+      if (fila.rol === 'admin' && nuevo === 'usuario' && base.contarAdmins() <= 1) {
+        throw errorDatos('No se puede quitar el rol al último administrador.', 409);
+      }
+      db.prepare('UPDATE usuarios SET rol = ? WHERE id = ?').run(nuevo, fila.id);
+      return usuarioPublico({ ...fila, rol: nuevo });
+    },
+
+    /** Borra una cuenta y todo lo suyo (quinielas, Fase 2, pronósticos y sesiones). */
+    borrarUsuario(usuarioId) {
+      const id = String(usuarioId);
+      const fila = db.prepare('SELECT id, rol FROM usuarios WHERE id = ?').get(id);
+      if (!fila) throw errorDatos('Ese usuario no existe.', 404);
+      if (fila.rol === 'admin' && base.contarAdmins() <= 1) {
+        throw errorDatos('No se puede borrar el último administrador.', 409);
+      }
+      db.exec('BEGIN');
+      try {
+        db.prepare('DELETE FROM sesiones WHERE usuario_id = ?').run(id);
+        db.prepare('DELETE FROM quinielas WHERE usuario_id = ?').run(id);
+        db.prepare('DELETE FROM fase2 WHERE usuario_id = ?').run(id);
+        db.prepare('DELETE FROM pronosticos WHERE usuario_id = ?').run(id);
+        db.prepare('DELETE FROM meta WHERE clave = ?').run('quinielas.actualizado:' + id);
+        db.prepare('DELETE FROM meta WHERE clave = ?').run('fase2.actualizado:' + id);
+        db.prepare('DELETE FROM meta WHERE clave = ?').run('pronosticos.actualizado:' + id);
+        db.prepare('DELETE FROM usuarios WHERE id = ?').run(id);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return { id };
+    },
+
     /**
      * Primer arranque: crea el administrador. Hereda los datos del antiguo
      * usuario «local» (quinielas, Fase 2 y pronósticos).

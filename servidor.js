@@ -217,7 +217,7 @@ async function manejarApi(req, res, url) {
   if (ruta === '/api/sesion') {
     if (metodo === 'GET') {
       const usuario = base.usuarioDeSesion(tokenDePeticion(req));
-      responderJson(res, 200, { usuario, hayAdmin: base.hayAdmin() });
+      responderJson(res, 200, { usuario, hayAdmin: base.hayAdmin(), registroAbierto: base.registroAbierto() });
       return;
     }
     if (metodo === 'POST') {
@@ -267,6 +267,10 @@ async function manejarApi(req, res, url) {
       responderJson(res, 409, { error: 'Primero hay que crear la cuenta de administrador.' });
       return;
     }
+    if (!base.registroAbierto()) {
+      responderJson(res, 403, { error: 'El registro de nuevos usuarios está cerrado. Pide una cuenta al administrador.' });
+      return;
+    }
     const usuario = base.registrarUsuario({ usuario: cuerpo.usuario, contrasena: cuerpo.contrasena });
     responderConSesion(res, usuario);
     return;
@@ -297,6 +301,91 @@ async function manejarApi(req, res, url) {
   const soloAdmin = () => {
     if (usuario.rol !== 'admin') throw errorHttp(403, 'Solo el administrador puede hacer esto.');
   };
+
+  /* ---------- gestión de usuarios (solo administrador) ---------- */
+
+  if (ruta === '/api/admin/usuarios') {
+    soloAdmin();
+    if (metodo === 'GET') {
+      responderJson(res, 200, { usuarios: base.listarUsuarios(), registroAbierto: base.registroAbierto() });
+      return;
+    }
+    if (metodo === 'POST') {
+      if (!origenPermitido(req)) {
+        responderJson(res, 403, { error: 'Origen no permitido.' });
+        return;
+      }
+      const cuerpo = cuerpoObjeto(await leerCuerpoJson(req));
+      const creado = base.crearUsuario({ usuario: cuerpo.usuario, contrasena: cuerpo.contrasena, rol: cuerpo.rol });
+      responderJson(res, 200, { ok: true, usuario: creado });
+      return;
+    }
+    responderJson(res, 405, { error: 'Método no permitido' });
+    return;
+  }
+
+  if (ruta.startsWith('/api/admin/usuarios/')) {
+    soloAdmin();
+    let id;
+    try {
+      id = decodeURIComponent(ruta.slice('/api/admin/usuarios/'.length));
+    } catch (error) {
+      id = '';
+    }
+    if (!id || id.includes('/')) {
+      responderJson(res, 404, { error: 'Ese usuario no existe.' });
+      return;
+    }
+    if (metodo === 'PUT') {
+      if (!origenPermitido(req)) {
+        responderJson(res, 403, { error: 'Origen no permitido.' });
+        return;
+      }
+      const cuerpo = cuerpoObjeto(await leerCuerpoJson(req));
+      if (cuerpo.rol !== undefined && id === usuario.id && cuerpo.rol !== usuario.rol) {
+        responderJson(res, 409, { error: 'No puedes cambiar tu propio rol.' });
+        return;
+      }
+      if (cuerpo.contrasena !== undefined) base.cambiarClaveUsuario(id, cuerpo.contrasena);
+      if (cuerpo.rol !== undefined) base.cambiarRolUsuario(id, cuerpo.rol);
+      responderJson(res, 200, { ok: true });
+      return;
+    }
+    if (metodo === 'DELETE') {
+      if (!origenPermitido(req)) {
+        responderJson(res, 403, { error: 'Origen no permitido.' });
+        return;
+      }
+      if (id === usuario.id) {
+        responderJson(res, 409, { error: 'No puedes borrar tu propia cuenta.' });
+        return;
+      }
+      base.borrarUsuario(id);
+      responderJson(res, 200, { ok: true });
+      return;
+    }
+    responderJson(res, 405, { error: 'Método no permitido' });
+    return;
+  }
+
+  if (ruta === '/api/admin/registro') {
+    soloAdmin();
+    if (metodo !== 'PUT') {
+      responderJson(res, 405, { error: 'Método no permitido' });
+      return;
+    }
+    if (!origenPermitido(req)) {
+      responderJson(res, 403, { error: 'Origen no permitido.' });
+      return;
+    }
+    const cuerpo = cuerpoObjeto(await leerCuerpoJson(req));
+    if (typeof cuerpo.abierto !== 'boolean') {
+      throw errorHttp(400, 'Indica si el registro está abierto o cerrado.');
+    }
+    const abierto = base.guardarRegistroAbierto(cuerpo.abierto);
+    responderJson(res, 200, { ok: true, registroAbierto: abierto });
+    return;
+  }
 
   if (ruta === '/api/estado') {
     soloAdmin();
