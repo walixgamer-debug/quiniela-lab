@@ -429,6 +429,8 @@ input:not([type]) {
 .mensaje { font-size: 13px; color: var(--ambar); }
 .mensaje.ok { color: var(--verde); }
 
+.usuarios-ventana { max-width: 820px; }
+.usuarios-ventana .auth-cabecera h2 { margin: 0; }
 .acciones-usuario { display: flex; gap: 8px; flex-wrap: wrap; }
 #form-crear-usuario { align-items: flex-end; }
 #form-crear-usuario .campo { flex: 1 1 160px; }

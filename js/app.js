@@ -3714,6 +3714,8 @@
           mensajeUsuarios(error.message);
         }
       }
+      if (accion === 'abrir-usuarios') abrirVentanaUsuarios();
+      if (accion === 'cerrar-usuarios') cerrarVentanaUsuarios();
       if (accion === 'sincronizar') sincronizarResultados();
       if (accion === 'cargar-calendario') cargarCalendario();
       if (accion === 'estado-sync') cargarEstadoSync();
@@ -3922,6 +3924,7 @@
   function aplicarRol() {
     const admin = esAdmin();
     document.querySelectorAll('[data-solo-admin]').forEach(el => { el.hidden = !admin; });
+    if (!admin) cerrarVentanaUsuarios();
     const chip = $('#usuario-actual');
     if (chip && usuarioActual) {
       chip.textContent = `${usuarioActual.nombre} · ${admin ? 'administrador' : 'usuario'}`;
@@ -4024,6 +4027,20 @@
     el.className = ok ? 'mensaje ok' : 'mensaje';
   }
 
+  function abrirVentanaUsuarios() {
+    if (!esAdmin()) return;
+    const ventana = $('#ventana-usuarios');
+    if (!ventana) return;
+    ventana.hidden = false;
+    mensajeUsuarios('');
+    cargarUsuarios();
+  }
+
+  function cerrarVentanaUsuarios() {
+    const ventana = $('#ventana-usuarios');
+    if (ventana) ventana.hidden = true;
+  }
+
   /** Lista de cuentas y estado del registro; solo para el administrador. */
   async function cargarUsuarios() {
     if (!esAdmin()) return;
@@ -4097,6 +4114,15 @@
         }
       });
     }
+    const ventana = $('#ventana-usuarios');
+    if (ventana) {
+      ventana.addEventListener('click', evento => {
+        if (evento.target === ventana) cerrarVentanaUsuarios();
+      });
+    }
+    document.addEventListener('keydown', evento => {
+      if (evento.key === 'Escape' && ventana && !ventana.hidden) cerrarVentanaUsuarios();
+    });
     document.addEventListener('change', async evento => {
       const select = evento.target.closest && evento.target.closest('.rol-usuario');
       if (!select || select.disabled) return;

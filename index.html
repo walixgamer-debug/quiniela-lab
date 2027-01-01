@@ -73,6 +73,45 @@
     </div>
   </div>
 
+  <!-- Ventana de usuarios (solo administrador) -->
+  <div class="auth-fondo" id="ventana-usuarios" hidden>
+    <div class="auth-ventana usuarios-ventana" role="dialog" aria-modal="true" aria-labelledby="usuarios-titulo">
+      <div class="fila-entre">
+        <div class="auth-cabecera">
+          <span class="logo">QL</span>
+          <div>
+            <h2 id="usuarios-titulo">Usuarios y registro</h2>
+            <p class="nota">Crea cuentas, cambia contraseñas y roles, y decide si alguien puede registrarse desde la ventana de acceso.</p>
+          </div>
+        </div>
+        <button class="boton secundario" data-accion="cerrar-usuarios">Cerrar</button>
+      </div>
+      <div class="fila-entre" style="margin:12px 0">
+        <label class="campo" style="flex-direction:row;align-items:center;gap:8px;margin:0">
+          <input type="checkbox" id="check-registro-abierto" /> Permitir nuevos registros
+        </label>
+        <span class="chip neutro" id="chip-usuarios">—</span>
+      </div>
+      <form id="form-crear-usuario" class="barra-acciones" novalidate>
+        <label class="campo">Usuario
+          <input name="usuario" type="text" autocomplete="off" placeholder="De 3 a 30 caracteres" required />
+        </label>
+        <label class="campo">Contraseña
+          <input name="contrasena" type="password" autocomplete="new-password" placeholder="Mínimo 8" required />
+        </label>
+        <label class="campo">Rol
+          <select name="rol" class="selector">
+            <option value="usuario">Usuario normal</option>
+            <option value="admin">Administrador</option>
+          </select>
+        </label>
+        <button class="boton" type="submit">Crear usuario</button>
+        <span class="mensaje" id="mensaje-usuarios"></span>
+      </form>
+      <div id="lista-usuarios"></div>
+    </div>
+  </div>
+
   <header class="cabecera">
     <div class="marca">
       <span class="logo">QL</span>
@@ -90,6 +129,7 @@
       </nav>
       <div class="sesion">
         <span class="chip neutro" id="usuario-actual">Sin sesión</span>
+        <button class="boton secundario" data-accion="abrir-usuarios" id="boton-usuarios" data-solo-admin hidden>Usuarios</button>
         <button class="boton secundario" data-accion="salir" id="boton-salir" hidden>Salir</button>
       </div>
     </div>
@@ -456,37 +496,6 @@
           contexto ayudaron o perjudicaron. Los pronósticos se guardan en la base local del servidor.
         </p>
         <div id="pronosticos-guardados"></div>
-      </div>
-
-      <div class="tarjeta" id="tarjeta-usuarios" data-solo-admin>
-        <div class="fila-entre">
-          <h2>Usuarios y registro</h2>
-          <span class="chip neutro" id="chip-usuarios">—</span>
-        </div>
-        <p class="nota">
-          Crea cuentas, cambia contraseñas y roles, y decide si alguien puede registrarse desde la ventana de acceso.
-          Los usuarios normales solo ven sus quinielas y el optimizador. El administrador tiene todas las funciones.
-        </p>
-        <label class="campo" style="flex-direction:row;align-items:center;gap:8px;margin-bottom:12px">
-          <input type="checkbox" id="check-registro-abierto" /> Permitir nuevos registros
-        </label>
-        <form id="form-crear-usuario" class="barra-acciones" novalidate>
-          <label class="campo">Usuario
-            <input name="usuario" type="text" autocomplete="off" placeholder="De 3 a 30 caracteres" required />
-          </label>
-          <label class="campo">Contraseña
-            <input name="contrasena" type="password" autocomplete="new-password" placeholder="Mínimo 8" required />
-          </label>
-          <label class="campo">Rol
-            <select name="rol" class="selector">
-              <option value="usuario">Usuario normal</option>
-              <option value="admin">Administrador</option>
-            </select>
-          </label>
-          <button class="boton" type="submit">Crear usuario</button>
-          <span class="mensaje" id="mensaje-usuarios"></span>
-        </form>
-        <div id="lista-usuarios"></div>
       </div>
 
       <div class="tarjeta" data-solo-admin>
