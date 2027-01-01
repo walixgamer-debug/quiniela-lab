@@ -431,6 +431,8 @@ input:not([type]) {
 
 .usuarios-ventana { max-width: 820px; }
 .usuarios-ventana .auth-cabecera h2 { margin: 0; }
+.usuarios-ventana > .fila-entre:first-child { flex-wrap: nowrap; align-items: flex-start; }
+.usuarios-ventana > .fila-entre:first-child .auth-cabecera { flex: 1; }
 .acciones-usuario { display: flex; gap: 8px; flex-wrap: wrap; }
 #form-crear-usuario { align-items: flex-end; }
 #form-crear-usuario .campo { flex: 1 1 160px; }

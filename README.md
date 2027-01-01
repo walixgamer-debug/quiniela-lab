@@ -3,7 +3,7 @@
 # 🎯 Quiniela Lab
 
 **Analiza tus quinielas, descubre qué equipos fallan y optimiza tu probabilidad de acertar los 15.**
-Una web local, sin cuentas, sin nube y sin dependencias. Todo se calcula en tu equipo.
+Una web local con cuentas y roles, sin dependencias y sin nube. Todo se calcula en tu equipo y los datos viven en una base SQLite local.
 
 [![Sin dependencias](https://img.shields.io/badge/dependencias-0-2ea44f?style=flat-square)](package.json)
 [![Hecho con JavaScript](https://img.shields.io/badge/JavaScript-vanilla-f7df1e?style=flat-square&logo=javascript&logoColor=black)](js/)
@@ -18,6 +18,7 @@ Una web local, sin cuentas, sin nube y sin dependencias. Todo se calcula en tu e
 ## 📖 Índice
 
 - [Cómo abrirla](#-cómo-abrirla)
+- [Capturas](#-capturas)
 - [Usuarios y roles](#-usuarios-y-roles)
 - [Qué hace](#-qué-hace)
 - [El modelo](#-el-modelo)
@@ -46,6 +47,35 @@ Hace falta `npm start`: las cuentas, la sesión y los datos viven en el servidor
 | Cuentas con contraseña | ✅ |
 
 No hay que instalar nada: solo fontanería estándar de Node.js y HTML/CSS/JS.
+
+---
+
+## 📸 Capturas
+
+> Capturas tomadas con datos de demostración (copia de la base local).
+
+<table>
+<tr>
+<td width="50%"><img src="docs/capturas/01-acceso.png" alt="Ventana de acceso"><br><sub><b>Acceso</b>: iniciar sesión o registrarse como usuario normal.</sub></td>
+<td width="50%"><img src="docs/capturas/09-usuarios.png" alt="Ventana de usuarios y registro"><br><sub><b>Usuarios y registro</b>: solo el administrador crea cuentas, cambia roles y bloquea nuevos registros.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/capturas/02-jornadas.png" alt="Jornadas"><br><sub><b>Jornadas</b>: resultados cargados, sincronización y resumen.</sub></td>
+<td><img src="docs/capturas/03-equipos.png" alt="Equipos"><br><sub><b>Equipos</b>: ranking de favoritos que fallan y rompequinielas.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/capturas/04-mis-quinielas.png" alt="Mis quinielas"><br><sub><b>Mis quinielas</b>: boletos guardados, rellenar jornada y carga rápida.</sub></td>
+<td><img src="docs/capturas/06-optimizador.png" alt="Optimizador de quiniela"><br><sub><b>Optimizador</b>: la quiniela más probable según tu presupuesto, con probabilidades y cobertura.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/capturas/08-fase2.png" alt="Fase 2"><br><sub><b>Fase 2</b> (administrador): prompts, respuestas y fichas de bajas y contexto.</sub></td>
+<td><img src="docs/capturas/07-contexto-bajas.png" alt="Contexto y bajas por equipo"><br><sub><b>Contexto y bajas por equipo</b>: visible para todos, con % de victorias, otras competiciones y bajas.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/capturas/10-usuario-mis-quinielas.png" alt="Vista de un usuario normal en Mis quinielas"><br><sub><b>Usuario normal</b>: solo ve sus quinielas y el optimizador.</sub></td>
+<td><img src="docs/capturas/11-usuario-normal-contexto.png" alt="Vista de un usuario normal en Métodos"><br><sub><b>Usuario normal en Métodos</b>: optimizador y tarjeta de contexto y bajas.</sub></td>
+</tr>
+</table>
 
 ---
 
@@ -292,7 +322,7 @@ En el optimizador hay tres estrategias para elegir los 8 partidos:
 index.html                     interfaz
 css/estilos.css                estilos
 js/analisis.js                 motor: Elo, probabilidades, diagnóstico, optimizador, Elige 8, pleno
-js/app.js                      interfaz, almacenamiento local, sincronización, revisión de boleto
+js/app.js                      interfaz, sesión y roles, sincronización, revisión de boleto
 js/fase2.js                    capa externa Fase 2: prompts y validación de JSON
 js/ejemplo.js                  datos de ejemplo embebidos (generados)
 datos/ejemplo.json             los mismos datos de ejemplo
@@ -300,9 +330,10 @@ sincronizacion/proveedores.js  fuentes de resultados, caché y cadena de respald
 sincronizacion/base.js         base SQLite (node:sqlite), usuarios, sesiones, esquema multiusuario y migración
 sincronizacion/auth.js         contraseñas (scrypt) y tokens de sesión
 sincronizacion/almacen.js      guardado antiguo en estado.json (solo para migrar)
-servidor.js                    servidor local: app + API (/api/jornadas, /api/quinielas, /api/fase2, /api/pronosticos, /api/sincronizar)
+servidor.js                    servidor local: app + API (sesión, jornadas, quinielas, fase2, pronósticos, sincronizar y administración de usuarios)
 scripts/generar-ejemplo.mjs    regenera los datos de ejemplo
-tests/*.test.js                tests del motor, fuentes, base/migración, almacén y Fase 2 (sin dependencias)
+tests/*.test.js                tests del motor, fuentes, base/migración, cuentas y roles, almacén y Fase 2 (sin dependencias)
+docs/capturas/                 capturas de pantalla para este README
 .env.example                   plantilla de configuración (copiar a .env)
 diagramas.html                 diagramas del proyecto
 CALIBRACION.md                 diseño del plan de calibración (no aplicado)
