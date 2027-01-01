@@ -8,7 +8,7 @@ Una web local, sin cuentas, sin nube y sin dependencias. Todo se calcula en tu e
 [![Sin dependencias](https://img.shields.io/badge/dependencias-0-2ea44f?style=flat-square)](package.json)
 [![Hecho con JavaScript](https://img.shields.io/badge/JavaScript-vanilla-f7df1e?style=flat-square&logo=javascript&logoColor=black)](js/)
 [![Local y privado](https://img.shields.io/badge/datos-100%25%20locales-1f6feb?style=flat-square)](#-dónde-se-guardan-tus-datos)
-[![Tests](https://img.shields.io/badge/tests-101%20passing-2ea44f?style=flat-square)](tests/)
+[![Tests](https://img.shields.io/badge/tests-110%20passing-2ea44f?style=flat-square)](tests/)
 [![Español](https://img.shields.io/badge/idioma-español-dc380c?style=flat-square)](#)
 
 </div>
@@ -41,7 +41,7 @@ o, simplemente, **doble clic en `index.html`**.
 |---|---|---|
 | Cálculo en tu navegador | ✅ | ✅ |
 | Sincronizar resultados | ✅ | ❌ |
-| Guardar datos en tu disco | ✅ `datos/estado.json` | ❌ solo `localStorage` |
+| Guardar datos en tu disco | ✅ `datos/quiniela.db` (SQLite) | ❌ solo `localStorage` |
 
 No hay que instalar nada: solo fontanería estándar de Node.js y HTML/CSS/JS.
 
@@ -147,7 +147,7 @@ Cada casilla sale como **bien**, **ojo**, **riesgo** o **cambia**. Debajo tienes
 
 En «Métodos» generas **4 prompts** para pegar en un modelo externo, uno por bloque de partidos. Los prompts sirven para equipos masculinos y femeninos y piden el nombre en el campo `futbolista`.
 
-La app valida el JSON de respuesta (jornada, partido, equipo, estado, URL y fecha), muestra una tabla de fichas con filtro de verificadas y candidatas y guarda prompts y respuestas **solo en este navegador** (`quinielaLab.fase2`). «Exportar Fase 2» descarga un JSON e «Importar Fase 2» lo vuelve a cargar en este u otro navegador.
+La app valida el JSON de respuesta (jornada, partido, equipo, estado, URL y fecha), muestra una tabla de fichas con filtro de verificadas y candidatas y guarda prompts y respuestas en la **base local del servidor** (con `npm start`) y en una copia de este navegador (`quinielaLab.fase2`). «Exportar Fase 2» descarga un JSON e «Importar Fase 2» lo vuelve a cargar en este u otro navegador.
 
 **Cómo pesa en el pronóstico:**
 
@@ -175,14 +175,14 @@ La columna **Fase 2** del optimizador dice, partido a partido, qué equipo baja,
 <details>
 <summary><b>📌 Guardar pronóstico y revisarlo después</b></summary>
 
-Cuando una jornada futura tiene la Fase 2 preparada con al menos una respuesta válida, el botón «Guardar pronóstico» guarda en `localStorage` (`quinielaLab.pronosticos`) una foto fija: el signo más probable de los 14 partidos y el marcador del pleno, con Fase 2 y sin ella, más el detalle de fichas y contexto.
+Cuando una jornada futura tiene la Fase 2 preparada con al menos una respuesta válida, el botón «Guardar pronóstico» guarda en la base local (y en una copia de `localStorage`, `quinielaLab.pronosticos`) una foto fija: el signo más probable de los 14 partidos y el marcador del pleno, con Fase 2 y sin ella, más el detalle de fichas y contexto.
 
 En «Métodos», la tarjeta «Pronósticos guardados y Fase 2» muestra cada pronóstico:
 
 - **pendiente** mientras la jornada no tiene resultados;
 - cuando la jornada acaba (o se cargan sus resultados): aciertos con y sin Fase 2, si acertó el pleno, cuántos partidos ajustó la Fase 2 y, partido a partido, si las fichas y el contexto **ayudaron** o **perjudicaron**.
 
-Cada pronóstico se puede borrar y no entra en `datos/estado.json`.
+Cada pronóstico se puede borrar y no entra en las jornadas comunes.
 
 </details>
 
@@ -247,11 +247,13 @@ En el optimizador hay tres estrategias para elegir los 8 partidos:
 
 ## 🔒 Dónde se guardan tus datos
 
-- **Con `npm start`**: el servidor guarda el estado en `datos/estado.json` y lo recupera al arrancar. El archivo no se sirve por HTTP, no se sube a ninguna parte y puedes copiarlo como respaldo.
-- **Abriendo `index.html` directamente**: solo se usa el `localStorage` de ese navegador.
-- La **Fase 2** y los **pronósticos guardados** viven solo en `localStorage` y en el JSON que exportes; no van al servidor ni a `datos/estado.json`.
-- `datos/estado.json`, `datos/cache/` y `.env` están excluidos del repositorio.
-- Si el servidor no responde, la app sigue funcionando con la copia del navegador y la vuelve a subir en el siguiente guardado. Al arrancar gana el estado más reciente.
+- **Con `npm start`**: el servidor guarda todo en una base **SQLite** local, `datos/quiniela.db`, usando el SQLite que ya trae Node.js (sin dependencias). El archivo no se sirve por HTTP, no se sube a ninguna parte y puedes copiarlo como respaldo.
+- **Tablas**: `jornadas` (datos comunes), `usuarios` (hoy un usuario fijo `local`; el esquema ya admite varios), `quinielas`, `fase2` y `pronosticos` (cada una ligada a su usuario).
+- **Fase 2** y **pronósticos guardados** se guardan en la base local y en una copia de `localStorage`. Si ya tenías datos solo en el navegador, se suben solos la primera vez que abres la app con `npm start`.
+- **Migración desde el sistema antiguo**: al arrancar, si la base está vacía y existe `datos/estado.json`, se importan sus jornadas y quinielas. Antes se hace una copia de respaldo (`datos/estado.json.bak-AAAA-MM-DD`) y el original no se borra.
+- **Abriendo `index.html` directamente**: no hay servidor; se usa solo el `localStorage` de ese navegador.
+- `datos/estado.json`, `datos/*.bak-*`, `datos/quiniela.db*`, `datos/cache/` y `.env` están excluidos del repositorio.
+- Si el servidor no responde, la app sigue funcionando con la copia del navegador y la sube en el siguiente guardado. Al arrancar manda la base local (o el estado más reciente si aún no hay base).
 
 ---
 
@@ -276,10 +278,11 @@ js/fase2.js                    capa externa Fase 2: prompts y validación de JSO
 js/ejemplo.js                  datos de ejemplo embebidos (generados)
 datos/ejemplo.json             los mismos datos de ejemplo
 sincronizacion/proveedores.js  fuentes de resultados, caché y cadena de respaldo
-sincronizacion/almacen.js      guardado en disco del estado
-servidor.js                    servidor local: app + /api/estado + /api/sincronizar
+sincronizacion/base.js         base SQLite (node:sqlite), esquema multiusuario y migración
+sincronizacion/almacen.js      guardado antiguo en estado.json (solo para migrar)
+servidor.js                    servidor local: app + API (/api/jornadas, /api/quinielas, /api/fase2, /api/pronosticos, /api/sincronizar)
 scripts/generar-ejemplo.mjs    regenera los datos de ejemplo
-tests/*.test.js                tests del motor, fuentes, almacén y Fase 2 (sin dependencias)
+tests/*.test.js                tests del motor, fuentes, base/migración, almacén y Fase 2 (sin dependencias)
 .env.example                   plantilla de configuración (copiar a .env)
 diagramas.html                 diagramas del proyecto
 CALIBRACION.md                 diseño del plan de calibración (no aplicado)
@@ -294,7 +297,7 @@ ESTADO.md                      resumen técnico para retomar el trabajo
 npm test
 ```
 
-`node --test`, sin dependencias. Las fuentes se prueban con servidores simulados.
+`node --test`, sin dependencias. Las fuentes se prueban con servidores simulados y la base SQLite con archivos temporales (incluida la migración desde `estado.json`).
 
 ---
 

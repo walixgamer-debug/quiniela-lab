@@ -186,9 +186,20 @@ tests/*.test.js                 analisis (1085), sincronizacion (458), fase2 (19
      antes → después, con aviso si cambia el signo más probable. El pleno lleva su línea con los
      goles esperados antes y después. Datos en `probsBase`, `ajuste` y `marcadorBase`.
 
+## Base de datos local (`datos/quiniela.db`)
+
+- SQLite con `node:sqlite` (sin dependencias). Módulo: `sincronizacion/base.js`.
+- Tablas: `meta`, `usuarios` (usuario fijo `local`), `jornadas` (comunes), `quinielas`, `fase2` y `pronosticos` (por usuario).
+- Al arrancar, si la base está vacía y existe `datos/estado.json`, se migran jornadas y quinielas con copia previa `datos/estado.json.bak-AAAA-MM-DD`; el original no se borra.
+- Fase 2 y pronósticos que solo estaban en `localStorage` se suben solos al abrir la app con `npm start`.
+- `almacen.js` / `estado.json` quedan como sistema antiguo y respaldo.
+
 ## API del servidor local (`servidor.js`)
 
-- `GET /api/datos` · `POST /api/datos` — leer y guardar el estado.
+- `GET/PUT /api/jornadas` — jornadas comunes (`{ jornadas, actualizado }`).
+- `GET/PUT /api/quinielas` — quinielas del usuario local (`{ quinielas, actualizado }`).
+- `GET/PUT /api/fase2` — Fase 2 activa del usuario local (`{ fase2, actualizado }`; `null` la borra).
+- `GET/PUT /api/pronosticos` — pronósticos guardados del usuario local (`{ pronosticos, actualizado }`).
 - `GET /api/estado` — estado del guardado y de las fuentes.
 - `GET /api/sincronizar?desde=&hasta=` — descargar jornadas (la clave nunca llega al navegador).
 - `GET /api/calendario?desde=&hasta=` — próxima jornada sin resultados.
@@ -196,7 +207,7 @@ tests/*.test.js                 analisis (1085), sincronizacion (458), fase2 (19
 
 ## Comprobaciones al día
 
-- `npm test` → **101 tests, 101 pass, 0 fail** (última ejecución: 18/12/2026).
+- `npm test` → **110 tests, 110 pass, 0 fail** (última ejecución: 01/01/2027, con los 9 tests nuevos de base y migración).
 - `node --check` correcto en `js/analisis.js`, `js/app.js`, `sincronizacion/proveedores.js`.
 - Página: HTTP 200 en `/` y `/api/estado`; vista Jornadas muestra 24 jornadas, 360 partidos,
   179 equipos, copia del 28/11/2026 y el rango 1→25.

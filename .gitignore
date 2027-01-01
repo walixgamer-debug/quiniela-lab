@@ -3,3 +3,5 @@ node_modules/
 datos/cache/
 *.log
 datos/estado.json*
+datos/quiniela.db*
+datos/*.bak-*

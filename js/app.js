@@ -141,7 +141,26 @@
     }
   }
 
-  /** Sube el estado al servidor local. Si falla, localStorage sigue mandando. */
+  function pedirJson(url) {
+    return fetch(url, { cache: 'no-store' }).then(respuesta => {
+      if (!respuesta.ok) throw new Error('HTTP ' + respuesta.status);
+      return respuesta.json();
+    });
+  }
+
+  function enviarJson(url, cuerpo) {
+    return fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cuerpo),
+      cache: 'no-store'
+    }).then(respuesta => {
+      if (!respuesta.ok) throw new Error('HTTP ' + respuesta.status);
+      return respuesta.json();
+    });
+  }
+
+  /** Sube jornadas y quinielas a la base local del servidor. Si falla, localStorage sigue mandando. */
   function guardarEstadoServidor() {
     if (location.protocol === 'file:') return;
     if (guardandoServidor) {
@@ -149,22 +168,14 @@
       return;
     }
     guardandoServidor = true;
-    fetch('/api/datos', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jornadas: estado.jornadas,
-        quinielas: estado.quinielas,
-        actualizado: estado.actualizado
-      }),
-      cache: 'no-store'
-    }).then(respuesta => {
-      if (!respuesta.ok) throw new Error('HTTP ' + respuesta.status);
-      return respuesta.json();
-    }).then(datos => {
+    const sello = estado.actualizado;
+    Promise.all([
+      enviarJson('/api/jornadas', { jornadas: estado.jornadas, actualizado: sello }),
+      enviarJson('/api/quinielas', { quinielas: estado.quinielas, actualizado: sello })
+    ]).then(() => {
       avisoFalloGuardado = false;
-      const vacio = !Number(datos.jornadas) && !Number(datos.quinielas);
-      ponerEstadoGuardado(vacio ? 'Sin datos guardados' : 'Guardado en el servidor');
+      const vacio = !estado.jornadas.length && !estado.quinielas.length;
+      ponerEstadoGuardado(vacio ? 'Sin datos guardados' : 'Guardado en la base local');
     }).catch(error => {
       if (!avisoFalloGuardado) {
         console.warn('No se pudo guardar en el servidor; queda la copia del navegador:', error);
@@ -205,10 +216,12 @@
     }
     const cambiosAlEmpezar = cambiosLocales;
     try {
-      const respuesta = await fetch('/api/datos', { cache: 'no-store' });
-      if (!respuesta.ok) throw new Error('HTTP ' + respuesta.status);
-      const datos = await respuesta.json();
-      if (!datos || !Array.isArray(datos.jornadas) || !Array.isArray(datos.quinielas)) {
+      const [datosJornadas, datosQuinielas] = await Promise.all([
+        pedirJson('/api/jornadas'),
+        pedirJson('/api/quinielas')
+      ]);
+      if (!datosJornadas || !Array.isArray(datosJornadas.jornadas) ||
+          !datosQuinielas || !Array.isArray(datosQuinielas.quinielas)) {
         throw new Error('El servidor no devolvió jornadas y quinielas.');
       }
 
@@ -218,9 +231,10 @@
         return;
       }
 
-      const hayServidor = datos.jornadas.length > 0 || datos.quinielas.length > 0;
+      const hayServidor = datosJornadas.jornadas.length > 0 || datosQuinielas.quinielas.length > 0;
       const tLocal = Date.parse(estado.actualizado || '') || 0;
-      const tServidor = Date.parse(datos.actualizado || '') || 0;
+      const tServidor = [datosJornadas.actualizado, datosQuinielas.actualizado]
+        .reduce((mayor, fecha) => Math.max(mayor, Date.parse(fecha || '') || 0), 0);
 
       if (!hayServidor && tServidor === 0) {
         if (estado.jornadas.length || estado.quinielas.length) guardarEstadoServidor();
@@ -230,9 +244,9 @@
 
       if (tServidor >= tLocal) {
         estado = {
-          jornadas: datos.jornadas,
-          quinielas: datos.quinielas,
-          actualizado: typeof datos.actualizado === 'string' ? datos.actualizado : ''
+          jornadas: datosJornadas.jornadas,
+          quinielas: datosQuinielas.quinielas,
+          actualizado: new Date(tServidor).toISOString()
         };
         guardarEstadoLocal(false);
         if (editor && !estado.jornadas.some(j => j.id === editor.jornadaId)) editor = null;
@@ -241,7 +255,7 @@
         refrescar();
         actualizarDatalist();
         ponerEstadoGuardado(estado.jornadas.length || estado.quinielas.length
-          ? 'Guardado en el servidor'
+          ? 'Guardado en la base local'
           : 'Sin datos guardados');
       } else {
         guardarEstadoServidor();
@@ -761,6 +775,9 @@
     return { jornadaId: '', fechaCierre: '', jornadaNumero: null, prompts: [], respuestas: {} };
   }
 
+  let cambiosFase2 = 0;
+  let temporizadorFase2Servidor = null;
+
   /** Recupera los prompts y las respuestas guardadas en este navegador. */
   function cargarFase2() {
     try {
@@ -786,14 +803,65 @@
   }
 
   function guardarFase2() {
+    cambiosFase2 += 1;
     try {
-      if (!fase2.prompts.length) {
-        localStorage.removeItem(FASE2_CLAVE);
-        return;
-      }
-      localStorage.setItem(FASE2_CLAVE, JSON.stringify(fase2));
+      if (!fase2.prompts.length) localStorage.removeItem(FASE2_CLAVE);
+      else localStorage.setItem(FASE2_CLAVE, JSON.stringify(fase2));
     } catch (error) {
       console.warn('No se pudo guardar la Fase 2 en este navegador:', error);
+    }
+    subirFase2Servidor();
+  }
+
+  /** Sube la Fase 2 a la base local del servidor (con un retraso para no enviar cada tecla). */
+  function subirFase2Servidor() {
+    if (location.protocol === 'file:') return;
+    if (temporizadorFase2Servidor) clearTimeout(temporizadorFase2Servidor);
+    temporizadorFase2Servidor = setTimeout(() => {
+      temporizadorFase2Servidor = null;
+      enviarJson('/api/fase2', {
+        fase2: fase2.prompts.length ? fase2 : null,
+        actualizado: new Date().toISOString()
+      }).catch(error => {
+        console.warn('No se pudo guardar la Fase 2 en el servidor; queda la copia del navegador:', error);
+      });
+    }, 400);
+  }
+
+  /**
+   * Al arrancar: si la base ya tiene Fase 2, manda la suya; si nunca se ha
+   * guardado allí, sube la que había en este navegador (migración).
+   */
+  async function cargarFase2Servidor() {
+    if (location.protocol === 'file:') return;
+    const cambiosAlEmpezar = cambiosFase2;
+    try {
+      const datos = await pedirJson('/api/fase2');
+      if (cambiosFase2 !== cambiosAlEmpezar) return;
+      const guardadaEnServidor = Boolean(datos && (datos.fase2 || datos.actualizado));
+      if (guardadaEnServidor) {
+        const remota = datos.fase2;
+        const activa = remota && Array.isArray(remota.prompts) && remota.prompts.length > 0;
+        fase2 = activa ? {
+          jornadaId: remota.jornadaId || '',
+          fechaCierre: remota.fechaCierre || '',
+          jornadaNumero: remota.jornadaNumero === undefined ? null : remota.jornadaNumero,
+          prompts: remota.prompts,
+          respuestas: remota.respuestas && typeof remota.respuestas === 'object' ? remota.respuestas : {}
+        } : fase2Vacia();
+        cambiosFase2 += 1;
+        try {
+          if (activa) localStorage.setItem(FASE2_CLAVE, JSON.stringify(fase2));
+          else localStorage.removeItem(FASE2_CLAVE);
+        } catch (error) { /* la copia del servidor ya está */ }
+        const cierre = $('#input-cierre-fase2');
+        if (cierre) cierre.value = fase2.fechaCierre;
+        renderMetodos();
+      } else if (fase2.prompts.length) {
+        subirFase2Servidor();
+      }
+    } catch (error) {
+      console.warn('No se pudo leer la Fase 2 del servidor; uso la copia del navegador:', error);
     }
   }
 
@@ -1484,12 +1552,58 @@
     }
   }
 
+  let cambiosPronosticos = 0;
+
   function guardarPronosticosEnNavegador() {
+    cambiosPronosticos += 1;
     try {
       if (!pronosticos.length) localStorage.removeItem(PRONOSTICOS_CLAVE);
       else localStorage.setItem(PRONOSTICOS_CLAVE, JSON.stringify(pronosticos));
     } catch (error) {
       console.warn('No se pudo guardar los pronósticos en este navegador:', error);
+    }
+    subirPronosticosServidor();
+  }
+
+  /** Sube los pronósticos guardados a la base local del servidor. */
+  function subirPronosticosServidor() {
+    if (location.protocol === 'file:') return;
+    enviarJson('/api/pronosticos', {
+      pronosticos,
+      actualizado: new Date().toISOString()
+    }).catch(error => {
+      console.warn('No se pudo guardar los pronósticos en el servidor; queda la copia del navegador:', error);
+    });
+  }
+
+  /**
+   * Al arrancar: si la base ya tiene pronósticos, mandan los suyos; si nunca
+   * se han guardado allí, sube los que había en este navegador (migración).
+   */
+  async function cargarPronosticosServidor() {
+    if (location.protocol === 'file:') return;
+    const cambiosAlEmpezar = cambiosPronosticos;
+    try {
+      const datos = await pedirJson('/api/pronosticos');
+      if (cambiosPronosticos !== cambiosAlEmpezar) return;
+      const guardadosEnServidor = Boolean(datos && (datos.actualizado ||
+        (Array.isArray(datos.pronosticos) && datos.pronosticos.length)));
+      if (guardadosEnServidor) {
+        const remotos = Array.isArray(datos.pronosticos)
+          ? datos.pronosticos.filter(p => p && Array.isArray(p.partidos))
+          : [];
+        pronosticos = remotos;
+        cambiosPronosticos += 1;
+        try {
+          if (pronosticos.length) localStorage.setItem(PRONOSTICOS_CLAVE, JSON.stringify(pronosticos));
+          else localStorage.removeItem(PRONOSTICOS_CLAVE);
+        } catch (error) { /* la copia del servidor ya está */ }
+        renderMetodos();
+      } else if (pronosticos.length) {
+        subirPronosticosServidor();
+      }
+    } catch (error) {
+      console.warn('No se pudo leer los pronósticos del servidor; uso la copia del navegador:', error);
     }
   }
 
@@ -3950,7 +4064,14 @@
       ? 'Guardado en este navegador'
       : 'Sin datos guardados');
     cargarEstadoSync();
-    cargarEstadoServidor();
+    cargarDelServidor();
+  }
+
+  /** Carga desde la base local: primero jornadas y quinielas, luego Fase 2 y pronósticos. */
+  async function cargarDelServidor() {
+    await cargarEstadoServidor();
+    await cargarFase2Servidor();
+    await cargarPronosticosServidor();
   }
 
   document.addEventListener('DOMContentLoaded', iniciar);
