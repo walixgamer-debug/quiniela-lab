@@ -56,7 +56,7 @@ La app pide iniciar sesión. Hay dos roles:
 | Rol | Qué puede ver y hacer |
 |---|---|
 | **Administrador** | Todas las funciones: Jornadas, Equipos, Mis quinielas, optimizador, Fase 2, revisar boleto, pronósticos guardados y métodos |
-| **Usuario** | Sus propias quinielas (ver, rellenar y guardar) y el **optimizador** de Métodos. No ve Jornadas, Equipos, Fase 2, revisión de boleto, pronósticos ni la lista de métodos |
+| **Usuario** | Sus propias quinielas (ver, rellenar y guardar), el **optimizador** de Métodos y la tarjeta **Contexto y bajas por equipo**. No ve Jornadas, Equipos, la tarjeta de Fase 2, revisión de boleto, pronósticos ni la lista de métodos |
 
 - **Primer arranque**: si no hay administrador, la app muestra la ventana «Crear el administrador». Esa cuenta recibe los datos que pertenecían al usuario antiguo `local` (las 14 quinielas, la Fase 2 y el pronóstico de la jornada 31).
 - **Registro abierto**: cualquier persona puede crear una cuenta de usuario normal con nombre de usuario (3-30 caracteres: letras, números, punto, guion o guion bajo) y contraseña (mínimo 8 caracteres). Los administradores no se crean desde el registro.

@@ -945,7 +945,7 @@
     const todas = fichasFase2();
     const info = equiposInfoFase2();
     if (!todas.length && !info.length) {
-      cont.innerHTML = '';
+      cont.innerHTML = '<p class="nota">Todavía no hay contexto ni bajas de la próxima jornada.</p>';
       return;
     }
 
@@ -1056,15 +1056,11 @@
     });
 
     if (!tarjetas.length) {
-      cont.innerHTML = '';
+      cont.innerHTML = '<p class="nota">La Fase 2 no tiene contexto ni bajas válidas para mostrar.</p>';
       return;
     }
 
-    cont.innerHTML = `<div class="fila-entre" style="margin-top:20px">
-        <h3 style="font-size:14px;margin:0">Contexto y bajas por equipo</h3>
-        <span class="nota">Por partido: % de victorias en casa o fuera, otras competiciones y bajas. Todo pesa en el Elo</span>
-      </div>
-      <div class="fase2-equipos">${tarjetas.join('')}</div>`;
+    cont.innerHTML = `<div class="fase2-equipos">${tarjetas.join('')}</div>`;
   }
 
   function renderTablaFase2() {
