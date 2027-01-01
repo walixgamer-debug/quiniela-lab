@@ -1,0 +1,11 @@
+{
+  "name": "quiniela-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Analiza quinielas pasadas, detecta los equipos que más fallan y optimiza la probabilidad de acertar 15.",
+  "scripts": {
+    "start": "node servidor.js",
+    "test": "node --test tests/analisis.test.js tests/sincronizacion.test.js tests/almacen.test.js tests/fase2.test.js",
+    "ejemplo": "node scripts/generar-ejemplo.mjs"
+  }
+}

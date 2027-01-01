@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Quiniela Lab · Análisis y optimización de quinielas</title>
+  <link rel="stylesheet" href="css/estilos.css" />
+</head>
+<body>
+  <header class="cabecera">
+    <div class="marca">
+      <span class="logo">QL</span>
+      <div class="marca-texto">
+        <h1>Quiniela Lab</h1>
+        <p>Qué equipos fallan, dónde falla tu quiniela y cómo subir tus opciones de acertar 15.</p>
+      </div>
+    </div>
+    <nav class="tabs" id="tabs">
+      <button class="tab activo" data-accion="tab" data-tab="jornadas">Jornadas</button>
+      <button class="tab" data-accion="tab" data-tab="equipos">Equipos</button>
+      <button class="tab" data-accion="tab" data-tab="quinielas">Mis quinielas</button>
+      <button class="tab" data-accion="tab" data-tab="metodos">Métodos</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ---------------------------------------------------------- -->
+    <section class="panel activo" id="panel-jornadas">
+      <div class="tarjeta">
+        <div class="fila-entre">
+          <h2>Jornadas</h2>
+          <span class="chip" id="chip-datos">Sin datos</span>
+        </div>
+        <p class="nota">
+          Carga jornadas ya jugadas (resultados) o añade una jornada <strong>sin resultados</strong>
+          para usarla como jornada futura en el optimizador.
+        </p>
+        <div class="barra-acciones">
+          <button class="boton" data-accion="cargar-ejemplo">Cargar datos de ejemplo</button>
+          <label class="boton secundario">
+            Importar CSV
+            <input type="file" id="input-csv" accept=".csv,text/csv" hidden />
+          </label>
+          <label class="boton secundario">
+            Importar JSON
+            <input type="file" id="input-json" accept=".json,application/json" hidden />
+          </label>
+          <button class="boton secundario" data-accion="exportar">Exportar JSON</button>
+          <button class="boton peligro" data-accion="vaciar">Vaciar todo</button>
+        </div>
+        <p class="nota" id="estado-guardado">Sin datos guardados</p>
+        <div class="resumen" id="resumen-datos"></div>
+      </div>
+
+      <div class="tarjeta">
+        <div class="fila-entre">
+          <h2>Sincronizar resultados</h2>
+          <span class="chip neutro" id="chip-sync">comprobando…</span>
+        </div>
+        <p class="nota">
+          Descarga jornadas ya jugadas. Primero intenta la API oficial (si hay clave en <code>.env</code>);
+          si falla, usa la web pública; y si las dos fallan, recupera la última copia guardada.
+          El rango es automático: desde la jornada 1 hasta la próxima que se juega (o la que se está jugando).
+        </p>
+        <p class="nota" id="sync-rango">Calculando hasta qué jornada hay que sincronizar…</p>
+        <div class="barra-acciones">
+          <button class="boton" data-accion="sincronizar">Sincronizar</button>
+          <button class="boton secundario" data-accion="estado-sync">Comprobar fuentes</button>
+        </div>
+        <div id="informe-sync"></div>
+      </div>
+
+      <details class="tarjeta bloque">
+        <summary>Añadir una jornada</summary>
+        <form id="form-jornada" class="formulario" novalidate>
+          <div class="campos">
+            <label>Número de jornada
+              <input name="numero" type="number" min="1" max="99" placeholder="13" required />
+            </label>
+            <label>Fecha
+              <input name="fecha" type="date" required />
+            </label>
+          </div>
+          <p class="nota">
+            15 partidos. Si dejas el signo vacío, el partido queda pendiente (no cuenta para el análisis).
+            Los goles son opcionales: mejoran el cálculo de fuerza de cada equipo.
+          </p>
+          <div class="tabla-scroll">
+            <table class="tabla tabla-form">
+              <tbody id="cuerpo-form-jornada"></tbody>
+            </table>
+          </div>
+          <div class="acciones-form">
+            <button class="boton" type="submit">Guardar jornada</button>
+            <span class="mensaje" id="mensaje-form"></span>
+          </div>
+        </form>
+        <datalist id="equipos-conocidos"></datalist>
+      </details>
+
+      <div id="lista-jornadas" class="lista"></div>
+    </section>
+
+    <!-- ---------------------------------------------------------- -->
+    <section class="panel" id="panel-equipos">
+      <div class="tarjeta">
+        <div class="fila-entre">
+          <h2>Quién falla más</h2>
+          <select id="orden-equipos" class="selector">
+            <option value="riesgo">Más peligrosos como fijo</option>
+            <option value="fallo">Más fallos siendo favorito</option>
+            <option value="imprevisible">Más rompequinielas</option>
+            <option value="derrotas">Más derrotas</option>
+            <option value="rating">Mejor puntuación (Elo)</option>
+            <option value="nombre">Nombre</option>
+          </select>
+        </div>
+        <p class="nota">
+          <strong>Favorito</strong> = el equipo con más probabilidad de ganar (según el modelo) cuando esa victoria
+          es el signo más probable. <strong>Fallo como favorito</strong> = no ganó (empató o perdió).
+          <strong>Rompequinielas</strong> = ganó sin ser favorito.
+        </p>
+        <div class="resumen" id="resumen-equipos"></div>
+      </div>
+
+      <div class="tarjeta">
+        <div class="fila-entre">
+          <h2>Ranking como favorito</h2>
+          <span class="chip neutro" id="chip-ranking">—</span>
+        </div>
+        <p class="nota">
+          Solo equipos con 3 o más partidos como favorito, según el modelo Elo propio. «Nunca falla» significa
+          que ganó todos sus partidos como favorito; «Nunca acierta», que no ganó ninguno. Es un retrato de
+          los resultados de las jornadas cargadas, no de tus quinielas, y no una promesa: con 3-5 partidos
+          pesa mucho la suerte.
+        </p>
+        <div class="resumen" id="extremos-favoritos"></div>
+        <div id="ranking-favoritos"></div>
+      </div>
+
+      <div class="tarjeta">
+        <div class="tabla-scroll">
+          <table class="tabla" id="tabla-equipos">
+            <thead>
+              <tr>
+                <th>Equipo</th>
+                <th class="num">PJ</th>
+                <th class="num">G</th>
+                <th class="num">E</th>
+                <th class="num">P</th>
+                <th class="num">GF</th>
+                <th class="num">GC</th>
+                <th class="num">Favorito</th>
+                <th class="num">Fallos</th>
+                <th class="num">% fallo</th>
+                <th class="num">Rompe</th>
+                <th class="num">Riesgo</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- -->
+    <section class="panel" id="panel-quinielas">
+      <div class="tarjeta">
+        <div class="fila-entre">
+          <h2>¿Ya tienes el boleto de la próxima jornada?</h2>
+          <span class="chip neutro">antes de sellar</span>
+        </div>
+        <p class="nota">
+          Pégalo en «Métodos» y te digo casilla por casilla qué dejarías fijo, qué doblarías y qué
+          cambiarías. No hace falta guardarlo como jugado.
+        </p>
+        <button class="boton" data-accion="ir-a-revisar">Revisar mi quiniela</button>
+      </div>
+
+      <div class="tarjeta">
+        <h2>Mis quinielas rellenadas</h2>
+        <p class="nota">
+          Elige una jornada jugada y marca los signos que pusiste. Puedes marcar varios en la misma casilla
+          (doble o triple): la app calcula columnas, coste y cobertura. Si juegas Elige 8, marca sus 8 casillas
+          en la columna E8: se guarda con la quiniela y se cobra aparte.
+        </p>
+        <div class="barra-acciones">
+          <select id="selector-jornada-quiniela" class="selector"></select>
+          <button class="boton" data-accion="nueva-quiniela">Rellenar esta jornada</button>
+        </div>
+        <div id="editor-quiniela"></div>
+      </div>
+
+      <div class="tarjeta">
+        <h2>Cargar varias de mis quinielas</h2>
+        <p class="nota">
+          Una línea por jornada: <code>jornada | 14 signos | pleno | elige8</code>. Los signos van separados por
+          espacios y los dobles juntos (<code>1X</code>); el pleno y el Elige 8 son opcionales (el pleno, con
+          <code>0</code>, <code>1</code>, <code>2</code> o <code>M</code> si hay 3 o más goles; el Elige 8, con
+          sus 8 casillas separadas por comas). Se saltan las jornadas que ya tengas guardadas para no duplicar
+          tu historial. La app no inventa boletos: guarda solo lo que pegues.
+        </p>
+        <textarea id="texto-quinielas" class="campo-texto" rows="5" spellcheck="false"
+          placeholder="8 | 1 X 2 1 2 1 1 X 1 2 X 1 1 1 | 1-2 | 1,2,4,5,7,8,10,12"></textarea>
+        <div class="barra-acciones">
+          <button class="boton" data-accion="importar-quinielas">Guardar estas quinielas</button>
+          <span class="nota" id="aviso-quinielas"></span>
+        </div>
+        <div id="resultado-importacion"></div>
+      </div>
+
+      <div id="lista-quinielas" class="lista"></div>
+
+      <div class="tarjeta">
+        <h2>Diagnóstico: tu mayor debilidad</h2>
+        <div id="diagnostico"></div>
+      </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- -->
+    <section class="panel" id="panel-metodos">
+      <div class="tarjeta">
+        <h2>Optimizador de quiniela</h2>
+        <p class="nota">
+          Elige una jornada futura (sin resultados) y un presupuesto: un máximo en euros o, si lo dejas
+          vacío, un número de columnas. El optimizador decide qué casillas doblar o triplicar para
+          <strong>maximizar la probabilidad de acertar 15</strong> sin pasar del coste. Con un máximo en
+          euros, elige cuántas columnas caben; entre las opciones que caben gana la de más P(15), si
+          empatan la de más P(8) y, si también empatan, la más barata. Si activas <strong>Elige 8</strong>,
+          entra dentro del mismo máximo con la estrategia elegida y marca los 8 partidos con más opciones
+          de acertar: 0,50 € por cada combinación de esos 8 (los dobles y triples dentro del 8 lo
+          multiplican). «Ajustar empates» se aplica en cada opción antes de compararlas. En
+          <strong>Dobles y triples</strong> puedes prohibir los dobles o los triples (solo fijos y
+          triples, o solo fijos y dobles). Las probabilidades son siempre del modelo propio (Elo,
+          calculado solo con resultados); la columna <strong>Q15</strong> es el pronóstico de
+          quiniela15 y solo se muestra como referencia.
+        </p>
+        <div class="barra-acciones">
+          <label class="campo">Jornada futura
+            <select id="selector-pendiente" class="selector"></select>
+          </label>
+          <label class="campo">Presupuesto máximo (€)
+            <input type="text" inputmode="decimal" id="input-presupuesto-optimizador" placeholder="Opcional" autocomplete="off" style="width:110px" />
+          </label>
+          <label class="campo">Columnas
+            <input type="number" id="input-columnas" min="1" max="243" value="4" />
+          </label>
+          <label class="campo">Dobles y triples
+            <select id="modo-signos" class="selector">
+              <option value="todo">Todo (dobles y triples)</option>
+              <option value="sin-dobles">Sin dobles (solo fijos y triples)</option>
+              <option value="sin-triples">Sin triples (solo fijos y dobles)</option>
+            </select>
+          </label>
+          <label class="campo" style="flex-direction:row;align-items:center;gap:8px">
+            <input type="checkbox" id="check-ajustar-x" /> Ajustar empates al
+            <input type="number" id="input-objetivo-x" min="0" max="100" step="1" value="25"
+              style="width:64px" aria-label="Porcentaje de empates" disabled /> %
+          </label>
+          <label class="campo" style="flex-direction:row;align-items:center;gap:8px">
+            <input type="checkbox" id="check-elige8" /> Elige 8
+          </label>
+          <label class="campo">Estrategia del 8
+            <select id="modo-elige8" class="selector">
+              <option value="probabilidad">Más probabilidad</option>
+              <option value="barato">Lo más barato</option>
+              <option value="cabe">Lo mejor que quepa</option>
+            </select>
+          </label>
+          <button class="boton" data-accion="optimizar">Calcular</button>
+          <button class="boton secundario" data-accion="cargar-calendario">Actualizar calendario</button>
+        </div>
+        <div class="chips" id="presets-columnas">
+          <button class="chip-boton" data-accion="preset" data-columnas="1">1</button>
+          <button class="chip-boton" data-accion="preset" data-columnas="2">2</button>
+          <button class="chip-boton" data-accion="preset" data-columnas="4">4</button>
+          <button class="chip-boton" data-accion="preset" data-columnas="8">8</button>
+          <button class="chip-boton" data-accion="preset" data-columnas="12">12</button>
+          <button class="chip-boton" data-accion="preset" data-columnas="24">24</button>
+          <button class="chip-boton" data-accion="preset" data-columnas="48">48</button>
+        </div>
+        <p class="nota" style="margin:8px 0 0">
+          «Ajustar empates» solo cambia casillas simples por la X más cercana al favorito hasta cubrir
+          el porcentaje indicado sobre las 14 casillas. No toca dobles ni triples, así que no añade
+          columnas; la P(15) se recalcula con esos signos.
+          Con presupuesto máximo en euros, el total (quiniela + Elige 8) no pasa de ese máximo y las
+          columnas las decide el optimizador; el campo Columnas y los botones se ignoran, y pulsar un
+          botón de columnas vacía el máximo. La estrategia del 8 «Lo mejor que quepa» solo se usa con
+          presupuesto máximo en euros: elige los 8 partidos que dan más P(8) con las combinaciones
+          que deja el presupuesto (por ejemplo, un doble dentro del 8 y otro fuera). Sin presupuesto
+          máximo en euros actúa como «Más probabilidad».
+        </p>
+        <div id="resultado-optimizador"></div>
+      </div>
+
+      <div class="tarjeta" id="tarjeta-fase2">
+        <div class="fila-entre">
+          <h2>Capa externa · Fase 2</h2>
+          <span class="chip neutro" id="chip-fase2">sin preparar</span>
+        </div>
+        <p class="nota">
+          Prepara cuatro prompts para pegar en Claude y traer información de lesiones, sanciones y
+          selecciones. También pide el contexto de cada equipo: partidos de otras competiciones
+          (último y próximo) y porcentaje de victorias en casa o fuera según el partido. Pega cada
+          respuesta JSON en su bloque: la app valida el formato y aplica las fichas y el contexto al
+          Elo y al marcador del pleno de la jornada futura. Una baja resta 40 puntos, una duda 15,
+          y una candidata cuenta la mitad. El contexto pesa poco: el % de victorias suma o resta
+          2 puntos de Elo por cada 10 puntos sobre 50 (tope ±10, desde 5 partidos), y cada otra
+          competición con partido a 7 días o menos del cierre resta 5 (tope −10). Debajo tienes una
+          tarjeta por partido con el contexto y las bajas de los dos equipos, y la tabla de fichas.
+          Se guarda en este navegador.
+          «Exportar Fase 2» descarga todo (jornada, prompts, tus respuestas y las fichas) y
+          «Importar Fase 2» lo vuelve a cargar en este o en otro navegador.
+        </p>
+        <div class="barra-acciones">
+          <label class="campo">Fecha y hora de cierre (opcional)
+            <input type="datetime-local" id="input-cierre-fase2" />
+          </label>
+          <button class="boton" data-accion="preparar-fase2">Preparar prompts</button>
+          <button class="boton" data-accion="guardar-pronostico" id="boton-guardar-pronostico" disabled>Guardar pronóstico</button>
+          <button class="boton secundario" data-accion="exportar-fase2">Exportar Fase 2</button>
+          <button class="boton secundario" data-accion="importar-fase2">Importar Fase 2</button>
+          <input type="file" id="input-fase2" accept=".json,application/json" hidden />
+          <button class="boton secundario" data-accion="limpiar-fase2">Limpiar</button>
+        </div>
+        <p class="nota" id="aviso-fase2" style="margin-top:0"></p>
+        <p class="nota" style="margin-top:0">
+          <strong>Guardar pronóstico</strong>: se activa cuando hay al menos una respuesta válida de Fase 2.
+          Guarda el signo más probable de los 14 partidos y el marcador del pleno, con y sin Fase 2
+          (sin dobles ni ajuste de empates), y el detalle de fichas y contexto. Cuando la jornada acabe, la tarjeta «Pronósticos guardados» dirá
+          cuántos acertó el modelo y si la Fase 2 ayudó o perjudicó. Se guarda solo en este navegador.
+        </p>
+        <p class="nota" style="margin-top:0">
+          Se generan con la jornada futura elegida arriba. Cada bloque se pega por separado en Claude;
+          no hace falta pegar los 14 partidos de una vez.
+        </p>
+        <div id="fase2-prompts"></div>
+        <div id="fase2-equipos"></div>
+        <div id="fase2-tabla"></div>
+      </div>
+
+      <div class="tarjeta" id="tarjeta-revisar">
+        <div class="fila-entre">
+          <h2>Revisa tu quiniela de la próxima jornada</h2>
+          <span class="chip neutro">antes de sellar</span>
+        </div>
+        <p class="nota">
+          Pega tu boleto tal cual, con la jornada futura elegida arriba: 14 casillas (dobles y triples como
+          <code>1X</code>) y, al final, el marcador del pleno (<code>2-1</code>; si un equipo marca 3 o más,
+          <code>M-1</code>). El número de jornada no va
+          en este cuadro: se elige en el selector de arriba. Te digo casilla por casilla
+          si la dejaría fija, si la doblaría o si te la cambiaría, cruzando el modelo, el historial de cada
+          equipo según los resultados cargados y lo que has hecho en tus quinielas anteriores (solo tus boletos).
+          Los avisos de equipo no son tu historial personal: salen de los resultados de las jornadas, no de tus boletos.
+        </p>
+        <textarea id="texto-quiniela" class="campo-texto" rows="3" spellcheck="false"
+          placeholder="1 X 2 1X 2 1 1 X2 1 2 X 1 1 1 2-1"></textarea>
+        <label class="campo" style="max-width:460px;margin-top:10px" for="input-elige8-revision">
+          Elige 8 (opcional)
+          <input type="text" id="input-elige8-revision" placeholder="1,2,4,5,7,8,10,12" autocomplete="off" />
+        </label>
+        <p class="nota" style="margin:4px 0 0">Si juegas Elige 8, escribe las 8 casillas que marcaste (1-14)
+          separadas por comas. Se cobra aparte: 0,50 € por combinación de esas 8. La quiniela cuesta
+          0,75 € por columna; sin Elige 8 el mínimo son 2 apuestas (1,50 €), pero con Elige 8 no se aplica:
+          una simple + 8 cuesta 1,25 €. Este campo es solo para
+          el análisis: no se guarda con la quiniela. Al analizar, primero te pregunto si quieres mejorar sin
+          gastar más o aumentar el presupuesto. El Elige 8 corregido usa las 8 casillas de mayor probabilidad;
+          sin aumentar no sube el coste. Si eliges aumentar, te pido un máximo total y el 8 y los dobles
+          recomendados se eligen sin superarlo; verás el precio total y cuánto sube cada doble que quepa.</p>
+        <div class="barra-acciones">
+          <button class="boton" data-accion="aconsejar">Analizar mi quiniela</button>
+          <button class="boton secundario" data-accion="limpiar-consejo">Limpiar</button>
+          <span class="nota" id="aviso-consejo"></span>
+        </div>
+        <div id="consejo-quiniela"></div>
+      </div>
+
+      <div class="tarjeta" id="tarjeta-pronosticos">
+        <h2>Pronósticos guardados y Fase 2</h2>
+        <p class="nota">
+          Guarda el pronóstico de una jornada futura cuando ya tengas puesta su Fase 2. Cuando la
+          jornada acabe, la app compara el pronóstico con el resultado real: cuántos signos acertó
+          con Fase 2 y cuántos sin ella, si acertó el pleno y, partido a partido, si las fichas y el
+          contexto ayudaron o perjudicaron. Los pronósticos se guardan solo en este navegador.
+        </p>
+        <div id="pronosticos-guardados"></div>
+      </div>
+
+      <div class="tarjeta">
+        <h2>Métodos para mejorar tu probabilidad</h2>
+        <div id="lista-metodos"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pie">
+    <span>Quiniela Lab · todo se calcula en tu navegador. Los datos se guardan solo en este equipo (navegador y servidor local).</span>
+    <a class="enlace-pie" href="diagramas.html">Diagramas de funcionamiento</a>
+  </footer>
+
+  <script src="js/ejemplo.js"></script>
+  <script src="js/analisis.js"></script>
+  <script src="js/fase2.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

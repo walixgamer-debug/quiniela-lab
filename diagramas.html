@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Diagramas · Quiniela Lab</title>
+  <link rel="stylesheet" href="css/estilos.css" />
+  <style>
+    .intro { color: var(--suave); font-size: 14px; max-width: 760px; }
+    .volver {
+      color: var(--verde); font-size: 13.5px; font-weight: 600;
+      text-decoration: none; border-bottom: 1px dashed rgba(47, 208, 122, .5);
+    }
+    .volver:hover { color: #ccffe1; }
+
+    .diagrama { display: flex; flex-direction: column; align-items: center; }
+
+    .nodo {
+      background: var(--panel-2);
+      border: 1px solid var(--borde);
+      border-radius: 12px;
+      padding: 11px 15px;
+      min-width: 178px;
+      max-width: 268px;
+      text-align: center;
+    }
+    .nodo .titulo { font-weight: 700; font-size: 13.5px; line-height: 1.35; }
+    .nodo .detalle { color: var(--suave); font-size: 11.5px; margin-top: 3px; line-height: 1.35; }
+    .nodo.entrada { border-color: rgba(90, 169, 255, .5); }
+    .nodo.calculo { border-color: rgba(47, 208, 122, .5); }
+    .nodo.salida { border-color: rgba(245, 181, 68, .5); }
+    .nodo.decision {
+      border-color: rgba(245, 181, 68, .75);
+      background: rgba(245, 181, 68, .08);
+    }
+    .nodo.decision .titulo { color: #ffe2ae; }
+    .nodo.destacado {
+      background: rgba(47, 208, 122, .1);
+      border-color: rgba(47, 208, 122, .55);
+    }
+
+    .fila { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; align-items: stretch; }
+
+    .flecha { width: 2px; height: 22px; background: #2b3f5f; position: relative; flex: none; }
+    .flecha::after {
+      content: ""; position: absolute; bottom: -3px; left: 50%;
+      transform: translateX(-50%);
+      border-left: 5px solid transparent; border-right: 5px solid transparent;
+      border-top: 7px solid #2b3f5f;
+    }
+    .flecha.etiquetada { overflow: visible; }
+    .flecha .rotulo {
+      position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+      font-size: 11px; color: var(--tenue); white-space: nowrap;
+    }
+
+    .bucle {
+      margin-top: 4px;
+      border: 1px dashed rgba(245, 181, 68, .45);
+      border-radius: 10px;
+      padding: 7px 14px;
+      color: #ffdfa6;
+      font-size: 12px;
+      text-align: center;
+      max-width: 620px;
+    }
+
+    .paso { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 4px; }
+    .numero {
+      flex: none;
+      width: 24px; height: 24px; border-radius: 999px;
+      background: rgba(47, 208, 122, .16);
+      color: #a9f5c9; font-size: 12px; font-weight: 800;
+      display: grid; place-items: center;
+      margin-top: 5px;
+    }
+
+    .leyenda { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 16px; font-size: 12px; color: var(--suave); }
+    .leyenda span { display: inline-flex; align-items: center; gap: 6px; }
+    .punto { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+    .punto.entrada { background: #5aa9ff; }
+    .punto.calculo { background: #2fd07a; }
+    .punto.salida { background: #f5b544; }
+
+    .formula {
+      font-family: "Cascadia Mono", Consolas, monospace;
+      background: #0a1322;
+      border: 1px solid var(--borde);
+      border-radius: 8px;
+      padding: 2px 7px;
+      font-size: 12.5px;
+      color: #cfe8ff;
+      white-space: nowrap;
+    }
+    .celda-formula { min-width: 260px; }
+
+    .aviso-ejemplo {
+      border-left: 3px solid var(--ambar);
+      background: rgba(245, 181, 68, .07);
+      border-radius: 8px;
+      padding: 11px 15px;
+      color: #ffe2ae;
+      font-size: 13px;
+      margin-top: 14px;
+    }
+
+    @media print {
+      body { background: #fff; color: #101828; }
+      .tarjeta { border-color: #d0d5dd; background: #fff; box-shadow: none; }
+      .nodo { border-color: #98a2b3; background: #fff; }
+      .nodo .detalle, .intro, .leyenda { color: #475467; }
+    }
+  </style>
+</head>
+<body>
+  <header class="cabecera">
+    <div class="marca">
+      <span class="logo">QL</span>
+      <div class="marca-texto">
+        <h1>Diagramas de funcionamiento</h1>
+        <p>Cómo entra el dato, cómo se calcula y de dónde sale cada número.</p>
+      </div>
+    </div>
+    <a class="volver" href="index.html">← Volver a la app</a>
+  </header>
+
+  <main>
+    <!-- ============================================================ -->
+    <section class="tarjeta">
+      <h2>1 · Vista general: tres flujos, un mismo motor</h2>
+      <p class="intro">
+        La app tiene tres entradas distintas (resultados pasados, tus boletos y la jornada futura).
+        Todas pasan por el mismo cálculo de probabilidades; lo único que cambia es qué pregunta se
+        le hace al modelo.
+      </p>
+
+      <div class="diagrama">
+        <div class="fila">
+          <div class="nodo entrada">
+            <div class="titulo">Resultados de jornadas pasadas</div>
+            <div class="detalle">CSV, JSON, a mano o datos de ejemplo</div>
+          </div>
+          <div class="nodo entrada">
+            <div class="titulo">Tus boletos rellenados</div>
+            <div class="detalle">15 casillas, con dobles y triples</div>
+          </div>
+          <div class="nodo entrada">
+            <div class="titulo">Jornada futura</div>
+            <div class="detalle">15 partidos aún sin resultado</div>
+          </div>
+        </div>
+
+        <div class="flecha"></div>
+
+        <div class="nodo">            <div class="titulo">Almacén local</div>
+            <div class="detalle">localStorage + datos/estado.json · nada sale de tu equipo</div>
+        </div>
+
+        <div class="flecha"></div>
+
+        <div class="nodo calculo destacado">
+          <div class="titulo">Motor de cálculo</div>
+          <div class="detalle">Elo → probabilidades 1 · X · 2 → estadísticas por equipo</div>
+        </div>
+
+        <div class="flecha"></div>
+
+        <div class="fila">
+          <div class="nodo salida">
+            <div class="titulo">Equipos</div>
+            <div class="detalle">Quién falla como favorito y quién rompe quinielas</div>
+          </div>
+          <div class="nodo salida">
+            <div class="titulo">Mis quinielas</div>
+            <div class="detalle">Aciertos y tu debilidad principal</div>
+          </div>
+          <div class="nodo salida">
+            <div class="titulo">Métodos</div>
+            <div class="detalle">Quiniela óptima y probabilidad de 15</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="leyenda">
+        <span><i class="punto entrada"></i> entradas</span>
+        <span><i class="punto calculo"></i> cálculo</span>
+        <span><i class="punto salida"></i> resultados que ves</span>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section class="tarjeta">
+      <h2>2 · Cómo se construye el modelo (jornada a jornada)</h2>
+      <p class="intro">
+        Este es el bucle central. Lo importante: las probabilidades de cada partido se calculan
+        <strong>antes</strong> de mirar su resultado, así que el modelo nunca hace trampas al contar
+        las sorpresas.
+      </p>
+
+      <div class="diagrama">
+        <div class="paso">
+          <span class="numero">1</span>
+          <div class="nodo entrada" style="max-width:none">
+            <div class="titulo">Ordena las jornadas por fecha</div>
+            <div class="detalle">Así cada equipo llega al partido con la fuerza que tenía en ese momento</div>
+          </div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="paso">
+          <span class="numero">2</span>
+          <div class="nodo calculo" style="max-width:none">
+            <div class="titulo">Calcula las probabilidades con el Elo actual</div>
+            <div class="detalle">Cada equipo empieza en 1.500 y jugar en casa suma 90 puntos</div>
+          </div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="paso">
+          <span class="numero">3</span>
+          <div class="nodo decision" style="max-width:none">
+            <div class="titulo">¿El resultado real coincide con el signo más probable?</div>
+            <div class="detalle">Ej.: el modelo dice «1» al 62% y el partido acaba en empate</div>
+          </div>
+        </div>
+
+        <div class="fila" style="margin-top:12px">
+          <div class="nodo" style="border-color:rgba(47,208,122,.5)">
+            <div class="titulo">Sí → partido «de manual»</div>
+            <div class="detalle">Se anota como previsible, sin sorpresa</div>
+          </div>
+          <div class="nodo" style="border-color:rgba(245,181,68,.6)">
+            <div class="titulo">No → sorpresa</div>
+            <div class="detalle">Suma al contador de sorpresas de la jornada</div>
+          </div>
+        </div>
+
+        <div class="flecha"></div>
+
+        <div class="paso">
+          <span class="numero">4</span>
+          <div class="nodo calculo" style="max-width:none">
+            <div class="titulo">Anota el resultado en la ficha de los dos equipos</div>
+            <div class="detalle">
+              Partidos, victorias/empates/derrotas, goles, veces como favorito, fallos como favorito y
+              victorias sin ser favorito
+            </div>
+          </div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="paso">
+          <span class="numero">5</span>
+          <div class="nodo calculo" style="max-width:none">
+            <div class="titulo">Actualiza el Elo de los dos equipos</div>
+            <div class="detalle">K = 26, y la diferencia de goles amplifica el cambio (hasta ×1,75)</div>
+          </div>
+        </div>
+
+        <div class="flecha etiquetada">
+          <span class="rotulo">vuelve al paso 2 con el siguiente partido</span>
+        </div>
+
+        <div class="bucle">
+          ↻ 15 partidos por jornada · todas las jornadas jugadas<br />
+          Al terminar: probabilidades de cada partido + tabla de equipos + media de sorpresas
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section class="tarjeta">
+      <h2>3 · Qué pasa cuando rellenas una quiniela</h2>
+      <p class="intro">
+        Aquí no se predice nada: se compara lo que tú pusiste con lo que pasó, y se buscan los
+        patrones que se repiten.
+      </p>
+
+      <div class="diagrama">
+        <div class="nodo entrada" style="max-width:none">
+          <div class="titulo">Eliges una jornada jugada y marcas tus signos</div>
+          <div class="detalle">Una casilla puede llevar 1, 2 o los 3 signos (doble o triple)</div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="nodo calculo" style="max-width:none">
+          <div class="titulo">Casilla a casilla: ¿el resultado está entre tus signos?</div>
+          <div class="detalle">Acierto o fallo · cobertura de la casilla · columnas = producto de signos marcados</div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="fila">
+          <div class="nodo">
+            <div class="titulo">Por signo</div>
+            <div class="detalle">Cuántos 1, X y 2 pones frente a los que salen de verdad</div>
+          </div>
+          <div class="nodo">
+            <div class="titulo">Sorpresas</div>
+            <div class="detalle">Acierto en partidos de manual vs partidos que rompen el pronóstico</div>
+          </div>
+          <div class="nodo">
+            <div class="titulo">Fijos «claros»</div>
+            <div class="detalle">Casillas con un solo signo en partidos muy favorables</div>
+          </div>
+          <div class="nodo">
+            <div class="titulo">Sesgo y rachas</div>
+            <div class="detalle">Exceso de 1 · posición 1-15 donde fallas más</div>
+          </div>
+        </div>
+
+        <div class="flecha"></div>
+
+        <div class="nodo calculo" style="max-width:none">
+          <div class="titulo">Cada regla genera una «debilidad» con una fuerza</div>
+          <div class="detalle">La fuerza mide cuánto te desvías de lo normal, no solo cuántas veces fallas</div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="nodo salida destacado" style="max-width:none">
+          <div class="titulo">Tu debilidad titular</div>
+          <div class="detalle">La de mayor fuerza, con su explicación y el número exacto (p. ej. «aciertas el 18% de las sorpresas»)</div>
+        </div>
+      </div>
+
+      <div class="aviso-ejemplo">
+        Ejemplo real de la app con los datos cargados: «No cubres las sorpresas — aciertas el 100%
+        de los partidos de manual, pero solo el 18% de los 11 en los que no ganó el favorito».
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section class="tarjeta">
+      <h2>4 · Cómo decide el optimizador</h2>
+      <p class="intro">
+        Con una jornada futura y un presupuesto, el optimizador no reparte dobles a ojo: calcula
+        todas las combinaciones posibles de dobles y triples y se queda con la que más sube la
+        probabilidad de acertar 15.
+      </p>
+
+      <div class="diagrama">
+        <div class="nodo entrada" style="max-width:none">
+          <div class="titulo">Jornada futura: 15 partidos sin resultado</div>
+          <div class="detalle">Se usan los Elo finales del modelo</div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="nodo calculo" style="max-width:none">
+          <div class="titulo">Probabilidades de cada partido y signos ordenados</div>
+          <div class="detalle">Cubrir 1 signo cuesta 1 columna · 2 signos cuestan 2 · 3 signos cuestan 3</div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="nodo decision" style="max-width:none">
+          <div class="titulo">¿Cuántas columnas puedes pagar?</div>
+          <div class="detalle">Presupuesto P: 1, 2, 4, 8, 12, 24, 48… el tope del optimizador es 243</div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="nodo calculo" style="max-width:none">
+          <div class="titulo">Programación dinámica</div>
+          <div class="detalle">
+            dp[i][c] = mejor probabilidad de cubrir los i primeros partidos gastando c columnas ·
+            se prueba 1, 2 o 3 signos en cada casilla
+          </div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="nodo calculo" style="max-width:none">
+          <div class="titulo">Reconstruye la mejor combinación</div>
+          <div class="detalle">Vuelve atrás desde el mejor c ≤ P y marca qué casillas van dobladas o triplicadas</div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="nodo calculo" style="max-width:none">
+          <div class="titulo">Distribución de aciertos (Poisson-binomial)</div>
+          <div class="detalle">Con la cobertura de cada casilla calcula la probabilidad de 15, 14, 13 y 12 aciertos</div>
+        </div>
+        <div class="flecha"></div>
+
+        <div class="nodo salida destacado" style="max-width:none">
+          <div class="titulo">Quiniela óptima + coste + probabilidades</div>
+          <div class="detalle">4 columnas → 1 entre 32.319 de pleno · 1 columna de favoritos → 1 entre 110.397</div>
+        </div>
+      </div>
+
+      <div class="aviso-ejemplo">
+        El optimizador siempre pone los dobles en los partidos con más entropía (los más abiertos):
+        es donde cada columna extra compra más probabilidad. Doblar un partido al 70% apenas mejora
+        la cobertura; doblar uno al 45/30/25 la sube mucho más.
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section class="tarjeta">
+      <h2>5 · De dónde sale cada número</h2>
+      <div class="tabla-scroll">
+        <table class="tabla">
+          <thead>
+            <tr><th>Número que ves</th><th>Cómo se calcula</th><th>Dónde está</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="equipo">Probabilidad 1 · X · 2</td>
+              <td class="celda-formula">
+                <span class="formula">d = (Elo local + 90) − Elo visitante</span><br />
+                <span class="formula">E = 1 / (1 + 10^(−d/400))</span><br />
+                <span class="formula">pX = 0,30 · e^(−(d/220)²)</span> ·
+                <span class="formula">p1 = (1 − pX) · E</span> ·
+                <span class="formula">p2 = resto</span>
+              </td>
+              <td><code>probabilidades()</code></td>
+            </tr>
+            <tr>
+              <td class="equipo">Actualización de fuerza</td>
+              <td class="celda-formula">
+                <span class="formula">R' = R + K · (resultado − E)</span> ·
+                K = 26 y crece con la diferencia de goles (máx. ×1,75)
+              </td>
+              <td><code>construirModelo()</code></td>
+            </tr>
+            <tr>
+              <td class="equipo">Favorito</td>
+              <td class="celda-formula">El equipo con más probabilidad de ganar, y solo si esa victoria es el signo más probable</td>
+              <td><code>construirModelo()</code></td>
+            </tr>
+            <tr>
+              <td class="equipo">Sorpresa</td>
+              <td class="celda-formula">El resultado real no coincide con el signo más probable</td>
+              <td><code>construirModelo()</code></td>
+            </tr>
+            <tr>
+              <td class="equipo">Aciertos de tu boleto</td>
+              <td class="celda-formula">Casillas cuyo resultado real está entre los signos que marcaste</td>
+              <td><code>evaluarQuiniela()</code></td>
+            </tr>
+            <tr>
+              <td class="equipo">Columnas y coste</td>
+              <td class="celda-formula">columnas = producto de signos marcados · coste = 0,75 € × columnas</td>
+              <td><code>evaluarQuiniela()</code></td>
+            </tr>
+            <tr>
+              <td class="equipo">Entropía (0 a 1,58)</td>
+              <td class="celda-formula">−Σ p · log₂ p</td>
+              <td><code>entropia()</code></td>
+            </tr>
+            <tr>
+              <td class="equipo">Fuerza de una debilidad</td>
+              <td class="celda-formula">Cuánto te desvías del patrón normal, ponderado por el número de casos</td>
+              <td><code>diagnosticoGlobal()</code></td>
+            </tr>
+            <tr>
+              <td class="equipo">P(15), P(14+), P(13+)</td>
+              <td class="celda-formula">Poisson-binomial sobre la cobertura de cada casilla</td>
+              <td><code>distribucionAciertos()</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section class="tarjeta">
+      <h2>6 · Mapa de archivos</h2>
+      <div class="fila" style="justify-content:flex-start">
+        <div class="nodo" style="max-width:none">
+          <div class="titulo">index.html</div>
+          <div class="detalle">Interfaz: 4 pestañas</div>
+        </div>
+        <div class="nodo" style="max-width:none">
+          <div class="titulo">js/analisis.js</div>
+          <div class="detalle">Todo el motor: Elo, diagnóstico, optimizador</div>
+        </div>
+        <div class="nodo" style="max-width:none">
+          <div class="titulo">js/app.js</div>
+          <div class="detalle">Pantallas, formularios y almacenamiento local</div>
+        </div>
+        <div class="nodo" style="max-width:none">
+          <div class="titulo">js/ejemplo.js</div>
+          <div class="detalle">Datos simulados de prueba</div>
+        </div>
+        <div class="nodo" style="max-width:none">
+          <div class="titulo">tests/analisis.test.js</div>
+          <div class="detalle">11 comprobaciones del motor</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="pie" style="padding:0">
+      <a class="volver" href="index.html">← Volver a la app</a>
+    </div>
+  </main>
+</body>
+</html>
